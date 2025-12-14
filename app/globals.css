@@ -1,26 +1,147 @@
-@import "tailwindcss";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --background: #0A0F1F;
+  --foreground: #D4D4D4;
+  --accent: #34A5FF;
+  --grid-line: rgba(52, 165, 255, 0.1);
+  --sub-layer: #0F162B;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  @apply bg-background text-foreground border-grid-line;
+}
+
+@layer utilities {
+  .glass {
+    @apply backdrop-blur-md border border-grid-line;
+    background-color: rgba(15, 22, 43, 0.3);
+    /* sub-layer #0F162B with 30% opacity */
+  }
+
+  .hud-grid {
+    background-size: 40px 40px;
+    background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  }
+}
+
+/* Optional grid overlay */
+.bg-grid {
+  background-size: 40px 40px;
+  background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  mask-image: radial-gradient(circle at center, black 40%, transparent 100%);
+}
+
+@keyframes grid-move-x {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+
+  10% {
+    opacity: 1;
+  }
+
+  90% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateX(100vw);
+    opacity: 0;
+  }
+}
+
+@keyframes grid-move-y {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+
+  10% {
+    opacity: 1;
+  }
+
+  90% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateY(100vh);
+    opacity: 0;
+  }
+}
+
+@keyframes ripple-spread {
+  0% {
+    mask-size: 0% 0%;
+    -webkit-mask-size: 0% 0%;
+    opacity: 0.8;
+  }
+
+  100% {
+    mask-size: 200% 200%;
+    -webkit-mask-size: 200% 200%;
+    opacity: 0;
+  }
+}
+
+@keyframes spread-top {
+  0% {
+    transform: translateY(0);
+    opacity: 0.8;
+    height: 10px;
+  }
+
+  100% {
+    transform: translateY(-200px);
+    opacity: 0;
+    height: 50px;
+  }
+}
+
+@keyframes spread-bottom {
+  0% {
+    transform: translateY(0);
+    opacity: 0.8;
+    height: 10px;
+  }
+
+  100% {
+    transform: translateY(200px);
+    opacity: 0;
+    height: 50px;
+  }
+}
+
+@keyframes spread-left {
+  0% {
+    transform: translateX(0);
+    opacity: 0.8;
+    width: 10px;
+  }
+
+  100% {
+    transform: translateX(-200px);
+    opacity: 0;
+    width: 50px;
+  }
+}
+
+@keyframes spread-right {
+  0% {
+    transform: translateX(0);
+    opacity: 0.8;
+    width: 10px;
+  }
+
+  100% {
+    transform: translateX(200px);
+    opacity: 0;
+    width: 50px;
+  }
 }
