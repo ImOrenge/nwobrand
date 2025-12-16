@@ -62,7 +62,7 @@ export function compileBodyMd(toc: TocItem[], fragments: FragmentMap): string {
   return toc
     .map((item) => {
       const content = (fragments[item.key] ?? "").trim();
-      return `## ${item.title}\n\n${content || "(내용 없음)"}\n`;
+      return `# ${item.title}\n\n${content || "(내용 없음)"}\n`;
     })
     .join("\n");
 }
@@ -112,8 +112,9 @@ export function parseBodyMdToFragments(toc: TocItem[], bodyMd: string): Fragment
   }
 
   toc.forEach((item, i) => {
-    const currentHeading = `## ${item.title}`;
-    const nextHeading = i < toc.length - 1 ? `## ${toc[i + 1].title}` : null;
+    // Changed from ## to # to match actual body_md format (H1 instead of H2)
+    const currentHeading = `# ${item.title}`;
+    const nextHeading = i < toc.length - 1 ? `# ${toc[i + 1].title}` : null;
 
     const startIdx = bodyMd.indexOf(currentHeading);
     if (startIdx === -1) {
@@ -128,4 +129,117 @@ export function parseBodyMdToFragments(toc: TocItem[], bodyMd: string): Fragment
   });
 
   return fragments;
+}
+
+// ============================================================
+// JSON Import/Export utilities
+// ============================================================
+
+export type LogFormData = {
+  title: string;
+  subtitle: string;
+  slug: string;
+  status: "draft" | "published" | "archived";
+  excerpt: string;
+  tags: string[];
+  tocItems: TocItem[];
+  fragments: FragmentMap;
+  bodyMd: string; // User-written markdown preview content
+  priceKrw: number;
+  accessUrl: string;
+  coverImageUrl: string;
+};
+
+/**
+ * Export log form data to JSON format
+ */
+export function exportLogToJson(formData: LogFormData): string {
+  const data = {
+    version: "1.0",
+    exportedAt: new Date().toISOString(),
+    data: {
+      title: formData.title.trim(),
+      subtitle: formData.subtitle?.trim() || "",
+      slug: formData.slug.trim(),
+      status: formData.status,
+      excerpt: formData.excerpt?.trim() || "",
+      tags: formData.tags || [],
+      tocItems: formData.tocItems || [],
+      fragments: formData.fragments || {},
+      bodyMd: formData.bodyMd?.trim() || "",
+      priceKrw: formData.priceKrw,
+      accessUrl: formData.accessUrl?.trim() || "",
+      coverImageUrl: formData.coverImageUrl?.trim() || "",
+    },
+  };
+
+  return JSON.stringify(data, null, 2);
+}
+
+/**
+ * Validate imported JSON structure
+ */
+export function validateLogJson(jsonData: any): { valid: boolean; error?: string } {
+  if (!jsonData || typeof jsonData !== "object") {
+    return { valid: false, error: "Invalid JSON format" };
+  }
+
+  const data = jsonData.data || jsonData; // Support both wrapped and unwrapped format
+
+  // Check required fields
+  if (!data.title || typeof data.title !== "string") {
+    return { valid: false, error: "Missing or invalid 'title' field" };
+  }
+
+  if (!data.slug || typeof data.slug !== "string") {
+    return { valid: false, error: "Missing or invalid 'slug' field" };
+  }
+
+  if (data.status && !["draft", "published", "archived"].includes(data.status)) {
+    return { valid: false, error: "Invalid 'status' value" };
+  }
+
+  // Validate tocItems if present
+  if (data.tocItems) {
+    if (!Array.isArray(data.tocItems)) {
+      return { valid: false, error: "'tocItems' must be an array" };
+    }
+
+    for (const item of data.tocItems) {
+      if (!item.key || !item.title) {
+        return { valid: false, error: "Each TOC item must have 'key' and 'title'" };
+      }
+    }
+  }
+
+  // Validate fragments if present
+  if (data.fragments && typeof data.fragments !== "object") {
+    return { valid: false, error: "'fragments' must be an object" };
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Import JSON data to log form data
+ */
+export function importLogFromJson(jsonString: string): LogFormData {
+  const parsed = JSON.parse(jsonString);
+  const data = parsed.data || parsed; // Support both wrapped and unwrapped format
+
+  // Normalize and provide defaults
+  return {
+    title: String(data.title || "").trim(),
+    subtitle: String(data.subtitle || "").trim(),
+    slug: String(data.slug || "").trim(),
+    status: data.status || "draft",
+    excerpt: String(data.excerpt || "").trim(),
+    tags: Array.isArray(data.tags) ? data.tags : [],
+    tocItems: normalizeToc(data.tocItems || data.toc || []),
+    fragments: data.fragments || {},
+    bodyMd: String(data.bodyMd || data.body_md || "").trim(),
+    priceKrw: Number.isFinite(data.priceKrw) ? data.priceKrw : 9900,
+    accessUrl: String(data.accessUrl || data.access_url || "").trim(),
+    coverImageUrl: String(data.coverImageUrl || data.cover_image_url || "").trim(),
+  };
 }

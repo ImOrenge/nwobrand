@@ -3,7 +3,7 @@
 import { createLog, updateLog, deleteLog } from '@/lib/actions'
 import { useRouter } from 'next/navigation'
 import { useState, useMemo, useTransition } from 'react'
-import { normalizeToc, parseBodyMdToFragments, compileBodyMd } from '@/lib/admin/log-utils'
+import { normalizeToc, parseBodyMdToFragments, exportLogToJson, importLogFromJson, validateLogJson, tagsToString, parseTags } from '@/lib/admin/log-utils'
 import type { TocItem, FragmentMap } from '@/lib/admin/log-types'
 import { LogFragmentsEditor } from './LogFragmentsEditor'
 
@@ -18,23 +18,125 @@ export default function LogEditor({ log }: { log?: any }) {
     const [slug, setSlug] = useState(log?.slug || '')
     const [excerpt, setExcerpt] = useState(log?.excerpt || '')
     const [priceKrw, setPriceKrw] = useState(log?.price_krw || 9900)
+    const [isFree, setIsFree] = useState((log?.price_krw || 9900) === 0)
     const [accessUrl, setAccessUrl] = useState(log?.access_url || '')
     const [coverImageUrl, setCoverImageUrl] = useState(log?.cover_image_url || '')
     const [tags, setTags] = useState(Array.isArray(log?.tags) ? log.tags.join(', ') : '')
     const [status, setStatus] = useState(log?.status || 'draft')
+    const [bodyMd, setBodyMd] = useState(log?.body_md || '')
 
-    // Fragment-based editing state
+    // Fragment-based editing state (for TOC)
     const normalizedToc = useMemo(() => normalizeToc(log?.toc ?? []), [log?.toc])
-    const initialFragments = useMemo(
-        () => log?.body_md ? parseBodyMdToFragments(normalizedToc, log.body_md) : {},
-        [normalizedToc, log?.body_md]
-    )
     const [tocItems, setTocItems] = useState<TocItem[]>(normalizedToc)
+
+    // Load fragments directly from DB
+    const initialFragments = useMemo(() => {
+        return log?.fragments || {};
+    }, [log?.fragments]);
+
     const [fragments, setFragments] = useState<FragmentMap>(initialFragments)
 
     function handleFragmentsChange(newToc: TocItem[], newFragments: FragmentMap) {
+        console.log('🔄 handleFragmentsChange called');
+        console.log('  newToc:', newToc);
+        console.log('  newFragments:', newFragments);
+
         setTocItems(newToc)
         setFragments(newFragments)
+        // NOTE: Do NOT update bodyMd here - bodyMd is for preview content only
+        // Fragments are saved separately to DB.fragments field
+
+        console.log('  ✅ States updated');
+    }
+
+    function handleExportJson() {
+        if (typeof window === 'undefined') return
+
+        try {
+            const formData = {
+                title,
+                subtitle: subtitle || '',
+                slug,
+                status,
+                excerpt: excerpt || '',
+                tags: parseTags(tags),
+                tocItems,
+                fragments,
+                bodyMd,
+                priceKrw,
+                accessUrl: accessUrl || '',
+                coverImageUrl: coverImageUrl || '',
+            }
+
+            const jsonString = exportLogToJson(formData)
+            const blob = new Blob([jsonString], { type: 'application/json' })
+            const url = URL.createObjectURL(blob)
+            const link = document.createElement('a')
+            link.href = url
+            link.download = `log-${slug || 'untitled'}-${Date.now()}.json`
+            document.body.appendChild(link)
+            link.click()
+            document.body.removeChild(link)
+            URL.revokeObjectURL(url)
+
+            alert('JSON 파일이 다운로드되었습니다.')
+        } catch (e: any) {
+            alert(`Export 실패: ${e?.message || 'Unknown error'}`)
+        }
+    }
+
+    function handleImportJson(event: React.ChangeEvent<HTMLInputElement>) {
+        if (typeof window === 'undefined') return
+
+        const file = event.target.files?.[0]
+        if (!file) return
+
+        const reader = new FileReader()
+        reader.onload = (e) => {
+            try {
+                const jsonString = e.target?.result as string
+                const parsed = JSON.parse(jsonString)
+
+                // Validate JSON structure
+                const validation = validateLogJson(parsed)
+                if (!validation.valid) {
+                    alert(`유효하지 않은 JSON: ${validation.error}`)
+                    return
+                }
+
+                // Import data
+                const imported = importLogFromJson(jsonString)
+
+                // Make slug unique by appending timestamp to avoid duplicate constraint errors
+                const uniqueSlug = `${imported.slug}-${Date.now()}`
+
+                // Update all form states
+                setTitle(imported.title);
+                setSubtitle(imported.subtitle);
+                setSlug(uniqueSlug); // Use unique slug
+                setStatus(imported.status);
+                setExcerpt(imported.excerpt);
+                setTags(tagsToString(imported.tags));
+                setTocItems(imported.tocItems);
+                setFragments(imported.fragments);
+
+                // Import bodyMd directly - it's user-written preview content, not auto-generated
+                setBodyMd(imported.bodyMd);
+                console.log('📝 Imported bodyMd:', imported.bodyMd.substring(0, 200));
+
+                setPriceKrw(imported.priceKrw);
+                setAccessUrl(imported.accessUrl);
+                setCoverImageUrl(imported.coverImageUrl);
+
+                alert('JSON 데이터를 성공적으로 불러왔습니다.');
+            } catch (e: any) {
+                alert(`Import 실패: ${e?.message || 'Invalid JSON file'}`)
+            }
+        }
+        reader.readAsText(file)
+
+        // Reset file input
+        event.target.value = ''
     }
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -53,16 +155,18 @@ export default function LogEditor({ log }: { log?: any }) {
         formData.set('cover_image_url', coverImageUrl)
         formData.set('status', status)
 
-        // Add compiled body_md and toc
-        const bodyMd = compileBodyMd(tocItems, fragments)
+        // Add body_md (preview) and toc
         formData.set('body_md', bodyMd)
         formData.set('toc', JSON.stringify(tocItems))
+        formData.set('fragments', JSON.stringify(fragments))
 
         console.log('📦 FormData prepared:', {
             title,
             slug,
             tocItemsCount: tocItems.length,
             bodyMdLength: bodyMd.length,
+            bodyMdPreview: bodyMd.substring(0, 300),
+            fragmentsCount: Object.keys(fragments).length,
         })
 
         startTransition(async () => {
@@ -84,8 +188,10 @@ export default function LogEditor({ log }: { log?: any }) {
                     console.error('Server returned error:', result.error)
                     alert(`Error: ${result.error}`)
                 } else if (result && 'success' in result) {
-                    console.log('Update successful')
-                    router.refresh()
+                    console.log('Update successful - state already updated, no refresh needed')
+                    // Don't call router.refresh() - it causes fragments to reset
+                    // The state is already updated via React state management
+                    alert('Changes saved successfully!')
                 }
             } catch (error) {
                 console.error('❌ Form submission error:', error)
@@ -194,13 +300,35 @@ export default function LogEditor({ log }: { log?: any }) {
                         </div>
                         <div className="col-span-2 md:col-span-1 space-y-4">
                             <div>
+                                <div className="flex items-center gap-3 mb-2">
+                                    <input
+                                        type="checkbox"
+                                        id="is-free"
+                                        checked={isFree}
+                                        onChange={(e) => {
+                                            const checked = e.target.checked;
+                                            setIsFree(checked);
+                                            if (checked) {
+                                                setPriceKrw(0);
+                                            } else {
+                                                setPriceKrw(9900);
+                                            }
+                                        }}
+                                        className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                                    />
+                                    <label htmlFor="is-free" className="text-sm font-bold text-gray-700 cursor-pointer">
+                                        FREE (무료)
+                                    </label>
+                                </div>
+
                                 <label className="block text-sm font-bold text-gray-700 mb-1">Price (KRW)</label>
                                 <input
                                     name="price_krw"
                                     type="number"
                                     value={priceKrw}
                                     onChange={(e) => setPriceKrw(parseInt(e.target.value) || 0)}
-                                    className="w-full border border-gray-300 rounded px-3 py-2 text-sm text-gray-900"
+                                    disabled={isFree}
+                                    className="w-full border border-gray-300 rounded px-3 py-2 text-sm text-gray-900 disabled:bg-gray-100 disabled:text-gray-500"
                                 />
                             </div>
                             <div>
@@ -253,16 +381,132 @@ export default function LogEditor({ log }: { log?: any }) {
                             />
                         </div>
 
+                        {/* Body Markdown (Preview Content) */}
+                        <div>
+                            <div className="flex justify-between items-center mb-1">
+                                <label className="block text-sm font-bold text-gray-700">Body (Markdown Preview)</label>
+                                <span className="text-xs text-gray-500">공개 페이지 CONTENT_PREVIEW 섹션에 표시됨</span>
+                            </div>
+                            <textarea
+                                name="body_md"
+                                rows={16}
+                                value={bodyMd}
+                                onChange={(e) => setBodyMd(e.target.value)}
+                                placeholder="# Opening Record&#10;&#10;이 글은 설명을 위해 쓰이지 않았다.&#10;정반합을 이해시키기 위한 기록도 아니다.&#10;다만 반복되는 패턴이 관측되었다.&#10;&#10;## Fragmented Context&#10;&#10;정치에서 대립은 자주 등장한다..."
+                                className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono text-gray-900 leading-relaxed"
+                            />
+                        </div>
+
+                        {/* JSON Import/Export Section */}
+                        <div className="mt-6 p-4 border border-gray-200 rounded-lg bg-gray-50">
+                            <div className="mb-3 flex items-center justify-between">
+                                <div className="text-sm font-bold text-gray-700">JSON Import/Export</div>
+                                <div className="text-xs text-gray-500">폼 데이터 백업 및 불러오기</div>
+                            </div>
+                            <div className="flex flex-wrap gap-3 mb-3">
+                                <button
+                                    type="button"
+                                    onClick={handleExportJson}
+                                    className="border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 rounded hover:bg-gray-50"
+                                >
+                                    📥 Export JSON
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => document.getElementById('json-file-input')?.click()}
+                                    className="border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 rounded hover:bg-gray-50"
+                                >
+                                    📤 Import from File
+                                </button>
+                                <input
+                                    id="json-file-input"
+                                    type="file"
+                                    accept=".json,application/json"
+                                    onChange={handleImportJson}
+                                    className="hidden"
+                                />
+                            </div>
+
+                            {/* Paste JSON Section */}
+                            <div className="mt-4 pt-4 border-t border-gray-300">
+                                <label className="block text-xs font-bold text-gray-600 mb-2">
+                                    또는 JSON 코드를 직접 붙여넣기:
+                                </label>
+                                <textarea
+                                    id="json-paste-area"
+                                    placeholder='{"title": "...", "tocItems": [...], ...}'
+                                    className="w-full h-32 px-3 py-2 border border-gray-300 rounded bg-white text-sm font-mono text-gray-900 resize-y focus:outline-none focus:border-blue-500"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const textarea = document.getElementById('json-paste-area') as HTMLTextAreaElement;
+                                        const jsonString = textarea?.value?.trim();
+                                        if (!jsonString) {
+                                            alert('JSON 코드를 입력해주세요.');
+                                            return;
+                                        }
+
+                                        try {
+                                            const parsed = JSON.parse(jsonString);
+
+                                            // Validate JSON structure
+                                            const validation = validateLogJson(parsed);
+                                            if (!validation.valid) {
+                                                alert(`유효하지 않은 JSON: ${validation.error}`);
+                                                return;
+                                            }
+
+                                            // Import data
+                                            const imported = importLogFromJson(jsonString);
+
+                                            // Make slug unique by appending timestamp
+                                            const uniqueSlug = `${imported.slug}-${Date.now()}`;
+
+                                            // Update all form states
+                                            setTitle(imported.title);
+                                            setSubtitle(imported.subtitle);
+                                            setSlug(uniqueSlug);
+                                            setStatus(imported.status);
+                                            setExcerpt(imported.excerpt);
+                                            setTags(tagsToString(imported.tags));
+                                            setTocItems(imported.tocItems);
+                                            setFragments(imported.fragments);
+
+                                            // Import bodyMd directly - it's user-written preview content, not auto-generated
+                                            setBodyMd(imported.bodyMd);
+                                            console.log('📝 Imported bodyMd:', imported.bodyMd.substring(0, 200));
+
+                                            setPriceKrw(imported.priceKrw);
+                                            setAccessUrl(imported.accessUrl);
+                                            setCoverImageUrl(imported.coverImageUrl);
+
+                                            // Clear textarea
+                                            textarea.value = '';
+
+                                            alert('JSON 데이터를 성공적으로 불러왔습니다.');
+                                        } catch (e: any) {
+                                            alert(`Import 실패: ${e?.message || 'Invalid JSON format'}`);
+                                        }
+                                    }}
+                                    className="mt-2 border border-blue-500 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 rounded hover:bg-blue-100"
+                                >
+                                    📋 Paste & Import
+                                </button>
+                            </div>
+                        </div>
+
                         {/* Fragment-based editor */}
                         <div className="pt-4">
                             <div className="flex justify-between items-center mb-3">
-                                <label className="block text-sm font-bold text-gray-700">Fragments</label>
-                                <p className="text-xs text-gray-500">TOC와 본문을 Fragment 단위로 관리 — body_md는 자동 생성됨</p>
+                                <label className="block text-sm font-bold text-gray-700">Fragments (TOC)</label>
+                                <p className="text-xs text-gray-500">공개 페이지 FRAGMENT_LIST 어코디언에 표시됨</p>
                             </div>
                             <LogFragmentsEditor
+                                key={JSON.stringify({ toc: tocItems, frags: fragments })}
                                 initialToc={tocItems}
                                 initialFragments={fragments}
-                                onChange={(newToc, newFragments) => handleFragmentsChange(newToc, newFragments)}
+                                onChange={handleFragmentsChange}
                             />
                         </div>
                     </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { parseTags, slugify, tagsToString, normalizeToc, parseBodyMdToFragments, compileBodyMd } from "@/lib/admin/log-utils";
+import { parseTags, slugify, tagsToString, normalizeToc, parseBodyMdToFragments, exportLogToJson, importLogFromJson, validateLogJson } from "@/lib/admin/log-utils";
 import type { TocItem, FragmentMap } from "@/lib/admin/log-types";
 import { LogFragmentsEditor } from "./LogFragmentsEditor";
 
@@ -16,6 +16,7 @@ export type AdminLog = {
   excerpt?: string | null;
   toc?: string[] | TocItem[] | null; // Support both old and new format
   body_md?: string | null;
+  fragments?: FragmentMap | null; // Fragment bodies
   tags?: string[] | null;
   price_krw?: number | null;
   access_url?: string | null;
@@ -63,8 +64,8 @@ export default function AdminLogForm({ mode, initial, onSaved }: Props) {
   // Fragment-based editing state
   const normalizedToc = useMemo(() => normalizeToc(initial?.toc ?? []), [initial?.toc]);
   const initialFragments = useMemo(
-    () => initial?.body_md ? parseBodyMdToFragments(normalizedToc, initial.body_md) : {},
-    [normalizedToc, initial?.body_md]
+    () => initial?.fragments || {},
+    [initial?.fragments]
   );
   const [tocItems, setTocItems] = useState<TocItem[]>(normalizedToc);
   const [fragments, setFragments] = useState<FragmentMap>(initialFragments);
@@ -77,6 +78,9 @@ export default function AdminLogForm({ mode, initial, onSaved }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+
+  // File input ref for JSON import
+  const fileInputRef = useState<HTMLInputElement | null>(null)[0];
 
   const canSave = useMemo(() => {
     if (!title.trim()) return false;
@@ -92,10 +96,94 @@ export default function AdminLogForm({ mode, initial, onSaved }: Props) {
     }
   }
 
-  function handleFragmentsChange(newToc: TocItem[], newFragments: FragmentMap, newBodyMd: string) {
+  function handleFragmentsChange(newToc: TocItem[], newFragments: FragmentMap) {
     setTocItems(newToc);
     setFragments(newFragments);
-    setBodyMd(newBodyMd);
+    // Do NOT update bodyMd - it's independent preview content
+  }
+
+  function handleExportJson() {
+    if (typeof window === 'undefined') return
+
+    try {
+      const formData = {
+        title,
+        subtitle: subtitle || "",
+        slug,
+        status,
+        excerpt: excerpt || "",
+        tags: parseTags(tagsInput),
+        tocItems,
+        fragments,
+        bodyMd,
+        priceKrw,
+        accessUrl: accessUrl || "",
+        coverImageUrl: coverImageUrl || "",
+      };
+
+      const jsonString = exportLogToJson(formData);
+      const blob = new Blob([jsonString], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `log-${slug || "untitled"}-${Date.now()}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      setOk("JSON 파일이 다운로드되었습니다.");
+    } catch (e: any) {
+      setError(`Export 실패: ${e?.message || "Unknown error"}`);
+    }
+  }
+
+  function handleImportJson(event: React.ChangeEvent<HTMLInputElement>) {
+    if (typeof window === 'undefined') return
+
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const jsonString = e.target?.result as string;
+        const parsed = JSON.parse(jsonString);
+
+        // Validate JSON structure
+        const validation = validateLogJson(parsed);
+        if (!validation.valid) {
+          setError(`유효하지 않은 JSON: ${validation.error}`);
+          return;
+        }
+
+        // Import data
+        const imported = importLogFromJson(jsonString);
+
+        // Update all form states
+        setTitle(imported.title);
+        setSubtitle(imported.subtitle);
+        setSlug(imported.slug);
+        setStatus(imported.status);
+        setExcerpt(imported.excerpt);
+        setTagsInput(tagsToString(imported.tags));
+        setTocItems(imported.tocItems);
+        setFragments(imported.fragments);
+        setBodyMd(imported.bodyMd); // Import bodyMd directly - it's preview content
+        setPriceKrw(imported.priceKrw);
+        setAccessUrl(imported.accessUrl);
+        setCoverImageUrl(imported.coverImageUrl);
+
+        setOk("JSON 데이터를 성공적으로 불러왔습니다.");
+        setError(null);
+      } catch (e: any) {
+        setError(`Import 실패: ${e?.message || "Invalid JSON file"}`);
+      }
+    };
+    reader.readAsText(file);
+
+    // Reset file input
+    event.target.value = "";
   }
 
   async function handleSave(nextStatus?: LogStatus) {
@@ -112,7 +200,7 @@ export default function AdminLogForm({ mode, initial, onSaved }: Props) {
         status: finalStatus,
         excerpt: excerpt?.trim() || null,
         toc: tocItems, // Save as TocItem[] (new format)
-        body_md: compileBodyMd(tocItems, fragments), // Auto-generated from fragments
+        body_md: bodyMd?.trim() || null, // Independent preview content, not compiled from fragments
         tags: parseTags(tagsInput),
         price_krw: Number.isFinite(priceKrw) ? priceKrw : 9900,
         access_url: accessUrl?.trim() || null,
@@ -165,6 +253,37 @@ export default function AdminLogForm({ mode, initial, onSaved }: Props) {
             <span className="h-2 w-2 rounded-full bg-neon-blue" />
             {status.toUpperCase()}
           </div>
+        </div>
+      </div>
+
+      {/* JSON Import/Export Section */}
+      <div className="mt-6 rounded-2xl border border-border bg-black/20 p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <div className="text-sm text-text-primary">JSON Import/Export</div>
+          <div className="text-xs text-text-muted">폼 데이터 백업 및 불러오기</div>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="rounded-xl border border-border bg-white/5 px-4 py-2 text-sm text-text-primary hover:bg-white/10"
+          >
+            📥 Export JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => document.getElementById("json-file-input")?.click()}
+            className="rounded-xl border border-border bg-white/5 px-4 py-2 text-sm text-text-primary hover:bg-white/10"
+          >
+            📤 Import JSON
+          </button>
+          <input
+            id="json-file-input"
+            type="file"
+            accept=".json,application/json"
+            onChange={handleImportJson}
+            className="hidden"
+          />
         </div>
       </div>
 
@@ -253,14 +372,24 @@ export default function AdminLogForm({ mode, initial, onSaved }: Props) {
           </div>
         </Field>
 
-        {/* Fragment-based editor replaces TOC + body_md */}
+        {/* Body Markdown Preview */}
+        <Field label="미리보기 콘텐츠 (body_md)" span2 hint="공개 페이지 CONTENT_PREVIEW 섹션에 표시됨">
+          <textarea
+            className="min-h-[200px] w-full rounded-2xl border border-border bg-black/20 px-4 py-3 text-sm font-mono leading-relaxed outline-none focus:border-border-strong"
+            value={bodyMd}
+            onChange={(e) => setBodyMd(e.target.value)}
+            placeholder="# Opening Record&#10;&#10;이 글은 설명을 위해 쓰이지 않았다.&#10;정반합을 이해시키기 위한 기록도 아니다.&#10;다만 반복되는 패턴이 관측되었다.&#10;&#10;## Fragmented Context&#10;&#10;정치에서 대립은 자주 등장한다..."
+          />
+        </Field>
+
+        {/* Fragment-based editor - separate from body_md */}
         <div className="md:col-span-2">
           <div className="mb-3 flex items-center justify-between">
             <div className="text-sm text-text-primary">
               Fragments <span className="text-neon-blue">*</span>
             </div>
             <div className="text-xs text-text-muted">
-              TOC와 본문을 Fragment 단위로 관리 — body_md는 자동 생성됨
+              TOC와 본문을 Fragment 단위로 관리 (body_md와 독립적)
             </div>
           </div>
           <LogFragmentsEditor
