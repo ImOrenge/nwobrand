@@ -63,18 +63,36 @@ export function TOCPreview({ tocItems }: { tocItems: TocItem[] }) {
                                 <button
                                     onClick={() => hasTeaser && toggleExpand(item.key)}
                                     disabled={!hasTeaser}
-                                    className={`w-full p-6 text-left ${hasTeaser ? 'cursor-pointer' : 'cursor-default'}`}
+                                    className={`w-full p-4 md:p-6 text-left ${hasTeaser ? 'cursor-pointer' : 'cursor-default'}`}
                                 >
-                                    <div className="flex items-start gap-6">
-                                        {/* Fragment Number */}
-                                        <span className="font-mono text-sm flex-shrink-0 mt-1 text-accent font-bold">
-                                            FRAG_{String(index).padStart(2, '0')}
-                                        </span>
+                                    <div className="flex flex-col md:flex-row items-start gap-3 md:gap-6">
+                                        {/* Header row for mobile: Fragment number and expand icon */}
+                                        <div className="flex items-center justify-between w-full md:w-auto md:flex-col md:items-start">
+                                            {/* Fragment Number */}
+                                            <span className="font-mono text-sm flex-shrink-0 text-accent font-bold">
+                                                FRAG_{String(index).padStart(2, '0')}
+                                            </span>
 
-                                        <div className="flex-1 space-y-3">
+                                            {/* Expand/Collapse Icon - Mobile */}
+                                            {hasTeaser && (
+                                                <div className="flex items-center gap-2 md:hidden">
+                                                    <span className="text-xs font-mono text-foreground/40 hidden sm:block">
+                                                        {isExpanded ? 'COLLAPSE' : 'EXPAND'}
+                                                    </span>
+                                                    <span
+                                                        className="text-accent font-mono text-sm flex-shrink-0 transition-transform duration-300"
+                                                        style={{ transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
+                                                    >
+                                                        ▼
+                                                    </span>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="flex-1 space-y-3 w-full">
                                             {/* Title - No blur, always visible */}
-                                            <div className="flex items-center gap-3">
-                                                <span className="block text-lg text-white font-semibold group-hover:text-accent transition-colors">
+                                            <div className="flex flex-wrap items-center gap-2 md:gap-3">
+                                                <span className="block text-base md:text-lg text-white font-semibold group-hover:text-accent transition-colors">
                                                     {item.title}
                                                 </span>
                                                 {!hasTeaser && (
@@ -94,10 +112,10 @@ export function TOCPreview({ tocItems }: { tocItems: TocItem[] }) {
                                             )}
                                         </div>
 
-                                        {/* Expand/Collapse Icon */}
+                                        {/* Expand/Collapse Icon - Desktop */}
                                         {hasTeaser && (
-                                            <div className="flex items-center gap-2">
-                                                <span className="text-xs font-mono text-foreground/40 hidden sm:block">
+                                            <div className="hidden md:flex items-center gap-2">
+                                                <span className="text-xs font-mono text-foreground/40 hidden lg:block">
                                                     {isExpanded ? 'COLLAPSE' : 'EXPAND'}
                                                 </span>
                                                 <span

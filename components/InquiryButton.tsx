@@ -56,8 +56,6 @@ export default function InquiryButton() {
         }
     }, [user])
 
-    if (!user) return null
-
     return (
         <>
             {/* Floating Button */}

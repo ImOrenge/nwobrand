@@ -96,14 +96,27 @@ export default function TableOfContents() {
 
                                 <button
                                     onClick={() => toggleExpand(fragment.id)}
-                                    className="w-full p-4 sm:p-6 text-left touch-manipulation min-h-[60px]"
+                                    className="w-full p-4 md:p-6 text-left touch-manipulation min-h-[60px]"
                                 >
-                                    <div className="flex items-start gap-3 sm:gap-6">
-                                        <span className={`font-mono text-xs sm:text-sm flex-shrink-0 mt-1 ${fragment.special ? "text-red-400" : "text-accent"}`}>
-                                            FRAGMENT {fragment.id}
-                                        </span>
-                                        <div className="flex-1 space-y-3 min-w-0">
-                                            <span className="block text-base sm:text-lg text-foreground/80 group-hover:text-white transition-colors font-medium">
+                                    <div className="flex flex-col md:flex-row items-start gap-3 md:gap-6">
+                                        {/* Header row for mobile: Fragment number and expand icon */}
+                                        <div className="flex items-center justify-between w-full md:w-auto md:flex-col md:items-start">
+                                            {/* Fragment Number */}
+                                            <span className={`font-mono text-xs sm:text-sm flex-shrink-0 ${fragment.special ? "text-red-400" : "text-accent"}`}>
+                                                FRAGMENT {fragment.id}
+                                            </span>
+
+                                            {/* Expand/Collapse Icon - Mobile */}
+                                            <span
+                                                className="text-accent font-mono text-xs sm:text-sm flex-shrink-0 transition-transform duration-300 min-w-[24px] flex items-center justify-center md:hidden"
+                                                style={{ transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
+                                            >
+                                                {isExpanded ? '▲' : '▼'}
+                                            </span>
+                                        </div>
+
+                                        <div className="flex-1 space-y-3 min-w-0 w-full">
+                                            <span className="block text-base md:text-lg text-foreground/80 group-hover:text-white transition-colors font-medium">
                                                 {fragment.title}
                                             </span>
                                             {fragment.subtitle && isExpanded && (
@@ -113,9 +126,9 @@ export default function TableOfContents() {
                                             )}
                                         </div>
 
-                                        {/* Expand/Collapse Icon */}
+                                        {/* Expand/Collapse Icon - Desktop */}
                                         <span
-                                            className="ml-auto text-accent font-mono text-xs sm:text-sm flex-shrink-0 transition-transform duration-300 min-w-[24px] flex items-center justify-center"
+                                            className="ml-auto text-accent font-mono text-sm flex-shrink-0 transition-transform duration-300 min-w-[24px] items-center justify-center hidden md:flex"
                                             style={{ transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
                                         >
                                             {isExpanded ? '▲' : '▼'}

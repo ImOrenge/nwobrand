@@ -12,6 +12,7 @@
     "test:e2e:debug": "playwright test --debug"
   },
   "dependencies": {
+    "@google/generative-ai": "^0.24.1",
     "@portone/browser-sdk": "^0.1.1",
     "@react-email/components": "^1.0.2",
     "@supabase/ssr": "^0.8.0",

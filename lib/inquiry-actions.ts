@@ -45,40 +45,198 @@ export async function hasPendingInquiry() {
 }
 
 /**
- * Create new inquiry (user only)
+ * Check if user is banned from creating inquiries
  */
-export async function createInquiry(title: string, message: string) {
+export async function isUserBanned(userId: string) {
+    const supabase = await createClient()
+
+    const { data, error } = await supabase
+        .from('inquiry_violations')
+        .select('banned_until, violation_count')
+        .eq('user_id', userId)
+        .single()
+
+    if (error && error.code !== 'PGRST116') { // PGRST116 = no rows found
+        console.error('Error checking ban status:', error)
+        return { isBanned: false, banUntil: null, violationCount: 0 }
+    }
+
+    if (!data) {
+        return { isBanned: false, banUntil: null, violationCount: 0 }
+    }
+
+    const now = new Date()
+    const banUntil = data.banned_until ? new Date(data.banned_until) : null
+
+    return {
+        isBanned: banUntil ? banUntil > now : false,
+        banUntil: banUntil,
+        violationCount: data.violation_count || 0
+    }
+}
+
+/**
+ * Record a violation and apply ban if needed (3 strikes)
+ */
+async function recordViolation(userId: string) {
+    const supabase = await createClient()
+
+    // Get current violation record
+    const { data: existing } = await supabase
+        .from('inquiry_violations')
+        .select('*')
+        .eq('user_id', userId)
+        .single()
+
+    if (existing) {
+        // Increment violation count
+        const newCount = (existing.violation_count || 0) + 1
+        const shouldBan = newCount >= 3
+
+        const updates: any = {
+            violation_count: newCount
+        }
+
+        // Apply 24-hour ban on 3rd strike
+        if (shouldBan) {
+            const banUntil = new Date()
+            banUntil.setHours(banUntil.getHours() + 24)
+            updates.banned_until = banUntil.toISOString()
+        }
+
+        await supabase
+            .from('inquiry_violations')
+            .update(updates)
+            .eq('user_id', userId)
+
+        return { violationCount: newCount, banned: shouldBan }
+    } else {
+        // Create new violation record
+        await supabase
+            .from('inquiry_violations')
+            .insert({
+                user_id: userId,
+                violation_type: 'profanity',
+                violation_count: 1
+            })
+
+        return { violationCount: 1, banned: false }
+    }
+}
+
+/**
+ * Create new inquiry with profanity check and ban system
+ * Supports both authenticated and anonymous users
+ */
+export async function createInquiry(title: string, message: string, anonymousEmail?: string) {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
 
-    if (!user) {
-        return { success: false, error: 'Unauthorized' }
+    // For authenticated users
+    if (user) {
+        // Check if user is banned
+        const banStatus = await isUserBanned(user.id)
+        if (banStatus.isBanned && banStatus.banUntil) {
+            const remainingHours = Math.ceil((banStatus.banUntil.getTime() - Date.now()) / (1000 * 60 * 60))
+            return {
+                success: false,
+                error: `You are temporarily banned from creating inquiries. Ban expires in ${remainingHours} hour(s). Reason: Multiple profanity violations.`,
+                banned: true,
+                banUntil: banStatus.banUntil
+            }
+        }
+
+        // Check for profanity
+        const { containsProfanity, getMatchedProfanity } = await import('@/lib/profanity-filter')
+        const fullText = `${title} ${message}`
+
+        if (containsProfanity(fullText)) {
+            const matchedWords = getMatchedProfanity(fullText)
+            const violation = await recordViolation(user.id)
+
+            if (violation.banned) {
+                return {
+                    success: false,
+                    error: `Profanity detected. This is your 3rd violation. You are banned from creating inquiries for 24 hours.`,
+                    profanity: true,
+                    banned: true,
+                    violationCount: violation.violationCount
+                }
+            }
+
+            return {
+                success: false,
+                error: `Profanity detected: "${matchedWords.join(', ')}". Warning ${violation.violationCount}/3. After 3 violations, you will be banned for 24 hours.`,
+                profanity: true,
+                violationCount: violation.violationCount
+            }
+        }
+
+        // Check if user already has a pending inquiry
+        const pendingCheck = await hasPendingInquiry()
+        if (pendingCheck.hasPending) {
+            return { success: false, error: 'You already have a pending inquiry. Please wait for admin response.' }
+        }
+
+        const { data, error } = await supabase
+            .from('inquiries')
+            .insert({
+                user_id: user.id,
+                user_email: user.email || '',
+                title,
+                message,
+                status: 'pending',
+                is_anonymous: false
+            })
+            .select()
+            .single()
+
+        if (error) {
+            console.error('Failed to create inquiry:', error)
+            return { success: false, error: error.message }
+        }
+
+        return { success: true, inquiry: data }
     }
 
-    // Check if user already has a pending inquiry
-    const pendingCheck = await hasPendingInquiry()
-    if (pendingCheck.hasPending) {
-        return { success: false, error: 'You already have a pending inquiry. Please wait for admin response.' }
+    // For anonymous users - email is required
+    if (!anonymousEmail || !anonymousEmail.includes('@')) {
+        return { success: false, error: 'Valid email is required for anonymous inquiries' }
     }
 
+    // Check for profanity for anonymous users too
+    const { containsProfanity, getMatchedProfanity } = await import('@/lib/profanity-filter')
+    const fullText = `${title} ${message}`
+
+    if (containsProfanity(fullText)) {
+        const matchedWords = getMatchedProfanity(fullText)
+        return {
+            success: false,
+            error: `Profanity detected: "${matchedWords.join(', ')}". Please remove inappropriate language.`,
+            profanity: true
+        }
+    }
+
+    // Create anonymous inquiry (3-count limit handled on client side via localStorage)
     const { data, error } = await supabase
         .from('inquiries')
         .insert({
-            user_id: user.id,
-            user_email: user.email || '',
+            user_id: null,
+            user_email: anonymousEmail,
             title,
             message,
-            status: 'pending'
+            status: 'pending',
+            is_anonymous: true
         })
         .select()
         .single()
 
     if (error) {
-        console.error('Failed to create inquiry:', error)
+        console.error('Failed to create anonymous inquiry:', error)
         return { success: false, error: error.message }
     }
 
-    return { success: true, inquiry: data }
+    return { success: true, inquiry: data, anonymous: true }
 }
 
 /**

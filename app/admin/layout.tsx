@@ -17,6 +17,7 @@ export default function AdminLayout({
                     </Link>
                     <div className="flex gap-6 text-xs tracking-wider">
                         <Link href="/admin/logs" className="hover:text-accent transition-colors">/LOGS</Link>
+                        <Link href="/admin/inquiries" className="hover:text-accent transition-colors">/INQUIRIES</Link>
                         <Link href="/" target="_blank" className="hover:text-accent transition-colors">/VIEW_SITE ↗</Link>
                     </div>
                 </div>

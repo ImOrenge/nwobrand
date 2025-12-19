@@ -34,14 +34,14 @@ export function ArchiveFragmentView({ tocItems, fragmentContents }: ArchiveFragm
                                 {/* Accent line on left */}
                                 <div className="w-1 h-full absolute left-0 top-0 bg-purple-500 opacity-100" />
 
-                                <div className="w-full p-6">
-                                    <div className="flex items-start gap-6">
+                                <div className="w-full p-4 md:p-6">
+                                    <div className="flex flex-col md:flex-row items-start gap-3 md:gap-6">
                                         {/* Fragment Number */}
-                                        <span className="font-mono text-sm flex-shrink-0 mt-1 text-purple-400 font-bold">
+                                        <span className="font-mono text-sm flex-shrink-0 text-purple-400 font-bold">
                                             FRAG_{String(index).padStart(2, '0')}
                                         </span>
 
-                                        <div className="flex-1 space-y-4">
+                                        <div className="flex-1 space-y-4 w-full">
                                             {/* Title */}
                                             <div className="flex items-center gap-3">
                                                 <span className="block text-lg text-white font-semibold">

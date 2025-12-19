@@ -2,6 +2,7 @@
 import AuthForm from '@/components/auth/AuthForm'
 import GridBackground from '@/components/GridBackground'
 import SystemBar from '@/components/SystemBar'
+import InquiryButton from '@/components/InquiryButton'
 
 export default function SignupPage() {
     return (
@@ -12,6 +13,9 @@ export default function SignupPage() {
             <div className="flex-grow flex items-center justify-center p-4 relative z-10">
                 <AuthForm view="signup" />
             </div>
+
+            {/* Inquiry Button for anonymous users */}
+            <InquiryButton />
         </main>
     )
 }

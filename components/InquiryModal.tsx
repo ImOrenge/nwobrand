@@ -15,19 +15,30 @@ export default function InquiryModal({ isOpen, onClose, hasPending }: InquiryMod
     const [view, setView] = useState<'form' | 'history'>('form')
     const [title, setTitle] = useState('')
     const [message, setMessage] = useState('')
+    const [email, setEmail] = useState('') // For anonymous users
     const [inquiries, setInquiries] = useState<Inquiry[]>([])
     const [isPending, startTransition] = useTransition()
     const [error, setError] = useState<string | null>(null)
+    const [isAnonymous, setIsAnonymous] = useState(false)
+    const [anonymousCount, setAnonymousCount] = useState(0)
 
-    // Load user's inquiries
+    // Load user's inquiries and check if anonymous
     useEffect(() => {
         if (!isOpen) return
 
         const loadInquiries = async () => {
             const supabase = createClient()
             const { data: { user } } = await supabase.auth.getUser()
-            if (!user) return
 
+            if (!user) {
+                setIsAnonymous(true)
+                // Check anonymous inquiry count from localStorage
+                const count = parseInt(localStorage.getItem('anonymous_inquiry_count') || '0')
+                setAnonymousCount(count)
+                return
+            }
+
+            setIsAnonymous(false)
             const { data } = await supabase
                 .from('inquiries')
                 .select('*')
@@ -80,16 +91,53 @@ export default function InquiryModal({ isOpen, onClose, hasPending }: InquiryMod
             return
         }
 
+        // For anonymous users
+        if (isAnonymous) {
+            if (anonymousCount >= 3) {
+                setError('🚫 You have reached the maximum of 3 inquiries for anonymous users. Please sign up to continue.')
+                return
+            }
+
+            if (!email.trim() || !email.includes('@')) {
+                setError('Please enter a valid email address')
+                return
+            }
+        }
+
         startTransition(async () => {
             setError(null)
-            const result = await createInquiry(title.trim(), message.trim())
+            const result = await createInquiry(
+                title.trim(),
+                message.trim(),
+                isAnonymous ? email.trim() : undefined
+            )
 
             if (result.success) {
+                // For anonymous users, increment count
+                if (isAnonymous) {
+                    const newCount = anonymousCount + 1
+                    localStorage.setItem('anonymous_inquiry_count', newCount.toString())
+                    setAnonymousCount(newCount)
+                }
+
                 setTitle('')
                 setMessage('')
-                setView('history')
+                setEmail('')
+
+                if (isAnonymous) {
+                    setError('✅ Inquiry submitted! We\'ll respond to your email.')
+                } else {
+                    setView('history')
+                }
             } else {
-                setError(result.error || 'Failed to create inquiry')
+                // Handle different error types
+                if ((result as any).banned) {
+                    setError(`🚫 ${result.error}`)
+                } else if ((result as any).profanity) {
+                    setError(`⚠️ ${result.error}`)
+                } else {
+                    setError(result.error || 'Failed to create inquiry')
+                }
             }
         })
     }
@@ -161,9 +209,31 @@ export default function InquiryModal({ isOpen, onClose, hasPending }: InquiryMod
                 <div className="flex-1 overflow-y-auto p-4">
                     {view === 'form' ? (
                         <div className="space-y-4">
+                            {isAnonymous && (
+                                <div className="bg-blue-400/10 border border-blue-400/30 p-3 text-xs font-mono text-blue-400">
+                                    📝 Anonymous users can submit up to 3 inquiries ({3 - anonymousCount} remaining)
+                                </div>
+                            )}
+
                             {hasPending && (
                                 <div className="bg-yellow-400/10 border border-yellow-400/30 p-3 text-xs font-mono text-yellow-400">
                                     ⚠️ You have a pending inquiry. Please wait for admin response.
+                                </div>
+                            )}
+
+                            {isAnonymous && (
+                                <div>
+                                    <label className="block text-xs font-mono text-foreground/60 mb-2 uppercase">
+                                        Your Email *
+                                    </label>
+                                    <input
+                                        type="email"
+                                        value={email}
+                                        onChange={(e) => setEmail(e.target.value)}
+                                        placeholder="your@email.com"
+                                        className="w-full bg-sub-layer border border-grid-line p-2 text-sm font-mono text-white placeholder:text-foreground/40 focus:border-accent focus:outline-none"
+                                        disabled={isPending || anonymousCount >= 3}
+                                    />
                                 </div>
                             )}
 
