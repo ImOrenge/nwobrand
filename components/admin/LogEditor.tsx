@@ -17,13 +17,15 @@ export default function LogEditor({ log }: { log?: any }) {
     const [subtitle, setSubtitle] = useState(log?.subtitle || '')
     const [slug, setSlug] = useState(log?.slug || '')
     const [excerpt, setExcerpt] = useState(log?.excerpt || '')
-    const [priceKrw, setPriceKrw] = useState(log?.price_krw || 9900)
-    const [isFree, setIsFree] = useState((log?.price_krw || 9900) === 0)
+    const [priceKrw, setPriceKrw] = useState(log?.price_krw ?? 9900)
+    const [isFree, setIsFree] = useState((log?.price_krw ?? 9900) === 0)
     const [accessUrl, setAccessUrl] = useState(log?.access_url || '')
     const [coverImageUrl, setCoverImageUrl] = useState(log?.cover_image_url || '')
     const [tags, setTags] = useState(Array.isArray(log?.tags) ? log.tags.join(', ') : '')
     const [status, setStatus] = useState(log?.status || 'draft')
     const [bodyMd, setBodyMd] = useState(log?.body_md || '')
+    const [sendSignal, setSendSignal] = useState(false)
+    const [signalMessage, setSignalMessage] = useState('')
 
     // Fragment-based editing state (for TOC)
     const normalizedToc = useMemo(() => normalizeToc(log?.toc ?? []), [log?.toc])
@@ -163,6 +165,8 @@ export default function LogEditor({ log }: { log?: any }) {
         console.log('📦 FormData prepared:', {
             title,
             slug,
+            price_krw: priceKrw,
+            isFree,
             tocItemsCount: tocItems.length,
             bodyMdLength: bodyMd.length,
             bodyMdPreview: bodyMd.substring(0, 300),
@@ -182,16 +186,67 @@ export default function LogEditor({ log }: { log?: any }) {
 
                 // Handle navigation based on result
                 if (result && 'log' in result && result.log) {
+                    // Send SIGNAL email if checkbox is checked and status is published
+                    if (sendSignal && status === 'published') {
+                        try {
+                            setSignalMessage('Sending SIGNAL emails...')
+                            const signalRes = await fetch('/api/mail/signal', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    slug,
+                                    title,
+                                    logId: (result as any).log.id
+                                })
+                            })
+                            const signalData = await signalRes.json()
+                            if (signalRes.ok) {
+                                setSignalMessage(`✅ SIGNAL sent to ${signalData.sent} subscribers`)
+                            } else {
+                                setSignalMessage(`⚠️ Email send failed: ${signalData.error}`)
+                            }
+                            // Show message for 2 seconds before redirect
+                            await new Promise(resolve => setTimeout(resolve, 2000))
+                        } catch (err) {
+                            console.error('Failed to send SIGNAL:', err)
+                            setSignalMessage('⚠️ Email send failed')
+                            await new Promise(resolve => setTimeout(resolve, 2000))
+                        }
+                    }
                     console.log('🔄 Navigating to logs list')
                     router.push('/admin/logs')
                 } else if (result && 'error' in result) {
                     console.error('Server returned error:', result.error)
                     alert(`Error: ${result.error}`)
                 } else if (result && 'success' in result) {
-                    console.log('Update successful - state already updated, no refresh needed')
-                    // Don't call router.refresh() - it causes fragments to reset
-                    // The state is already updated via React state management
-                    alert('Changes saved successfully!')
+                    // Send SIGNAL email if checkbox is checked and status is published
+                    if (sendSignal && status === 'published' && log?.id) {
+                        try {
+                            setSignalMessage('Sending SIGNAL emails...')
+                            const signalRes = await fetch('/api/mail/signal', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    slug,
+                                    title,
+                                    logId: log.id
+                                })
+                            })
+                            const signalData = await signalRes.json()
+                            if (signalRes.ok) {
+                                setSignalMessage(`✅ SIGNAL sent to ${signalData.sent} subscribers`)
+                            } else {
+                                setSignalMessage(`⚠️ Email send failed: ${signalData.error}`)
+                            }
+                            await new Promise(resolve => setTimeout(resolve, 2000))
+                        } catch (err) {
+                            console.error('Failed to send SIGNAL:', err)
+                            setSignalMessage('⚠️ Email send failed')
+                            await new Promise(resolve => setTimeout(resolve, 2000))
+                        }
+                    }
+                    console.log('Update successful - redirecting to logs list')
+                    router.push('/admin/logs')
                 }
             } catch (error) {
                 console.error('❌ Form submission error:', error)
@@ -240,6 +295,11 @@ export default function LogEditor({ log }: { log?: any }) {
                         <div>
                             <h2 className="text-xl font-bold">{isNew ? 'New Log' : 'Edit Log'}</h2>
                             <p className="text-sm text-gray-500 mt-1">UUID: {log?.id || 'New'}</p>
+                            {signalMessage && (
+                                <p className="text-xs text-blue-600 mt-2 font-mono">
+                                    {signalMessage}
+                                </p>
+                            )}
                         </div>
                         {/* Status & Actions */}
                         {!isNew && (
@@ -247,13 +307,34 @@ export default function LogEditor({ log }: { log?: any }) {
                                 <select
                                     name="status"
                                     value={status}
-                                    onChange={(e) => setStatus(e.target.value)}
+                                    onChange={(e) => {
+                                        const newStatus = e.target.value
+                                        setStatus(newStatus)
+                                        // Auto-check sendSignal when changing to published
+                                        if (newStatus === 'published' && log?.status !== 'published') {
+                                            setSendSignal(true)
+                                        }
+                                    }}
                                     className="border border-gray-300 rounded px-3 py-1 text-sm bg-gray-50 uppercase font-bold"
                                 >
                                     <option value="draft">Draft</option>
                                     <option value="published">Published</option>
                                     <option value="archived">Archived</option>
                                 </select>
+
+                                {status === 'published' && (
+                                    <label className="flex items-center gap-2 ml-4">
+                                        <input
+                                            type="checkbox"
+                                            checked={sendSignal}
+                                            onChange={(e) => setSendSignal(e.target.checked)}
+                                            className="w-4 h-4 text-blue-600 border-gray-300 rounded"
+                                        />
+                                        <span className="text-xs text-gray-600">
+                                            Send SIGNAL to subscribers
+                                        </span>
+                                    </label>
+                                )}
 
                                 <button type="submit" disabled={isPending} className="bg-blue-600 text-white px-4 py-2 rounded font-bold hover:bg-blue-700 disabled:opacity-50">
                                     {isPending ? 'Saving...' : 'Save Changes'}
@@ -307,12 +388,16 @@ export default function LogEditor({ log }: { log?: any }) {
                                         checked={isFree}
                                         onChange={(e) => {
                                             const checked = e.target.checked;
+                                            console.log('🔵 FREE checkbox changed:', { checked, currentPriceKrw: priceKrw });
                                             setIsFree(checked);
                                             if (checked) {
+                                                console.log('✅ Setting price to 0');
                                                 setPriceKrw(0);
                                             } else {
+                                                console.log('💰 Setting price to 9900');
                                                 setPriceKrw(9900);
                                             }
+                                            console.log('📝 After update - isFree:', checked, 'priceKrw will be:', checked ? 0 : 9900);
                                         }}
                                         className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
                                     />

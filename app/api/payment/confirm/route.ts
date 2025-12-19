@@ -1,21 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
-import { confirmTossPayment, calculateAccessExpiration } from '@/lib/payment/toss-payments';
-import { ConfirmPaymentRequest, ConfirmPaymentResponse } from '@/lib/types/payment';
+import { createAdminClient } from '@/lib/supabase/server';
+import { getPortOnePayment, calculateAccessExpiration, validatePaymentAmount } from '@/lib/payment/portone';
+import { ConfirmPaymentResponse } from '@/lib/types/payment';
 
 export async function POST(request: NextRequest) {
     try {
-        const body: ConfirmPaymentRequest = await request.json();
-        const { paymentKey, orderId, amount } = body;
+        const body = await request.json();
+        const { paymentId, orderId } = body;
 
-        if (!paymentKey || !orderId || !amount) {
+        if (!paymentId || !orderId) {
             return NextResponse.json(
-                { error: 'paymentKey, orderId, and amount are required' },
+                { error: 'paymentId and orderId are required' },
                 { status: 400 }
             );
         }
 
-        const supabase = await createClient();
+        const supabase = await createAdminClient();
 
         // Find the payment session
         const { data: session, error: sessionError } = await supabase
@@ -28,14 +28,6 @@ export async function POST(request: NextRequest) {
             return NextResponse.json(
                 { error: 'Payment session not found' },
                 { status: 404 }
-            );
-        }
-
-        // Validate amount matches expected price
-        if (session.amount !== amount) {
-            return NextResponse.json(
-                { error: 'Amount mismatch - possible fraud attempt' },
-                { status: 400 }
             );
         }
 
@@ -53,25 +45,22 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // Get Toss Payments secret key from environment
-        const secretKey = process.env.TOSS_SECRET_KEY;
-        if (!secretKey) {
-            console.error('TOSS_SECRET_KEY not configured');
+        // Get PortOne API secret from environment
+        const apiSecret = process.env.PORTONE_API_SECRET;
+        if (!apiSecret) {
+            console.error('PORTONE_API_SECRET not configured');
             return NextResponse.json(
                 { error: 'Payment system not configured' },
                 { status: 500 }
             );
         }
 
-        // Confirm payment with Toss Payments API
-        let tossResponse;
+        // Get payment details from PortOne API
+        let portonePayment;
         try {
-            tossResponse = await confirmTossPayment(
-                { paymentKey, orderId, amount },
-                secretKey
-            );
+            portonePayment = await getPortOnePayment(paymentId, apiSecret);
         } catch (error: any) {
-            console.error('Toss Payments confirmation failed:', error);
+            console.error('PortOne API error:', error);
 
             // Update session status to failed
             await supabase
@@ -80,7 +69,24 @@ export async function POST(request: NextRequest) {
                 .eq('id', session.id);
 
             return NextResponse.json(
-                { error: error.message || 'Payment confirmation failed' },
+                { error: error.message || 'Failed to verify payment' },
+                { status: 400 }
+            );
+        }
+
+        // Validate payment amount
+        if (!validatePaymentAmount(portonePayment, session.amount)) {
+            console.error('Payment amount mismatch - possible fraud attempt');
+            return NextResponse.json(
+                { error: 'Amount mismatch - possible fraud attempt' },
+                { status: 400 }
+            );
+        }
+
+        // Check payment status
+        if (portonePayment.status !== 'PAID' && portonePayment.status !== 'VIRTUAL_ACCOUNT_ISSUED') {
+            return NextResponse.json(
+                { error: `Payment not completed. Status: ${portonePayment.status}` },
                 { status: 400 }
             );
         }
@@ -101,19 +107,20 @@ export async function POST(request: NextRequest) {
             .insert({
                 session_id: session.id,
                 log_id: session.log_id,
-                payment_key: paymentKey,
+                payment_key: portonePayment.id, // Use PortOne payment ID as key
                 order_id: orderId,
-                order_name: tossResponse.orderName,
-                method: tossResponse.method,
-                total_amount: tossResponse.totalAmount,
-                status: tossResponse.status,
+                order_name: portonePayment.orderName,
+                method: portonePayment.method.type,
+                total_amount: portonePayment.amount.total,
+                status: portonePayment.status === 'PAID' ? 'DONE' : 'WAITING_FOR_DEPOSIT',
                 customer_email: session.customer_email,
                 customer_name: session.customer_name,
-                access_granted_at: new Date().toISOString(),
-                access_expires_at: accessExpiration.toISOString(),
-                toss_response: tossResponse,
-                requested_at: tossResponse.requestedAt,
-                approved_at: tossResponse.approvedAt,
+                access_granted_at: portonePayment.status === 'PAID' ? new Date().toISOString() : null,
+                access_expires_at: portonePayment.status === 'PAID' ? accessExpiration.toISOString() : null,
+                toss_response: null, // Not using Toss Payments anymore
+                portone_response: portonePayment, // Store PortOne response
+                requested_at: portonePayment.requestedAt,
+                approved_at: portonePayment.paidAt || null,
             })
             .select()
             .single();

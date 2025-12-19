@@ -27,6 +27,7 @@ export default async function AdminLogsList() {
                             <th className="px-6 py-4 font-normal tracking-wider">Title</th>
                             <th className="px-6 py-4 font-normal tracking-wider">Slug</th>
                             <th className="px-6 py-4 font-normal tracking-wider">Status</th>
+                            <th className="px-6 py-4 font-normal tracking-wider">Access Fee</th>
                             <th className="px-6 py-4 font-normal tracking-wider">Timestamp</th>
                             <th className="px-6 py-4 font-normal tracking-wider">Ops</th>
                         </tr>
@@ -44,6 +45,17 @@ export default async function AdminLogsList() {
                             `}>
                                         {log.status}
                                     </span>
+                                </td>
+                                <td className="px-6 py-4">
+                                    {log.price_krw === 0 ? (
+                                        <span className="inline-flex px-2 py-0.5 text-[10px] font-bold border uppercase tracking-wider border-blue-500/50 text-blue-400 bg-blue-500/10">
+                                            FREE
+                                        </span>
+                                    ) : (
+                                        <span className="text-foreground/70 font-mono text-xs">
+                                            ₩{log.price_krw.toLocaleString()}
+                                        </span>
+                                    )}
                                 </td>
                                 <td className="px-6 py-4 text-foreground/50 font-mono text-xs">
                                     {new Date(log.created_at).toLocaleDateString()}

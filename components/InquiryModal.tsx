@@ -1,0 +1,253 @@
+'use client'
+
+import { useState, useEffect, useTransition } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { createInquiry } from '@/lib/inquiry-actions'
+import type { Inquiry } from '@/lib/inquiry-actions'
+
+interface InquiryModalProps {
+    isOpen: boolean
+    onClose: () => void
+    hasPending: boolean
+}
+
+export default function InquiryModal({ isOpen, onClose, hasPending }: InquiryModalProps) {
+    const [view, setView] = useState<'form' | 'history'>('form')
+    const [title, setTitle] = useState('')
+    const [message, setMessage] = useState('')
+    const [inquiries, setInquiries] = useState<Inquiry[]>([])
+    const [isPending, startTransition] = useTransition()
+    const [error, setError] = useState<string | null>(null)
+
+    // Load user's inquiries
+    useEffect(() => {
+        if (!isOpen) return
+
+        const loadInquiries = async () => {
+            const supabase = createClient()
+            const { data: { user } } = await supabase.auth.getUser()
+            if (!user) return
+
+            const { data } = await supabase
+                .from('inquiries')
+                .select('*')
+                .eq('user_id', user.id)
+                .order('created_at', { ascending: false })
+
+            if (data) {
+                setInquiries(data as Inquiry[])
+            }
+        }
+
+        loadInquiries()
+
+        // Subscribe to real-time updates
+        const supabase = createClient()
+        supabase.auth.getUser().then(({ data }) => {
+            if (!data.user) return
+
+            const channel = supabase
+                .channel('user-inquiry-updates')
+                .on(
+                    'postgres_changes',
+                    {
+                        event: '*',
+                        schema: 'public',
+                        table: 'inquiries',
+                        filter: `user_id=eq.${data.user.id}`
+                    },
+                    (payload) => {
+                        if (payload.eventType === 'INSERT') {
+                            setInquiries(prev => [payload.new as Inquiry, ...prev])
+                        } else if (payload.eventType === 'UPDATE') {
+                            setInquiries(prev =>
+                                prev.map(inq => inq.id === payload.new.id ? payload.new as Inquiry : inq)
+                            )
+                        }
+                    }
+                )
+                .subscribe()
+
+            return () => {
+                supabase.removeChannel(channel)
+            }
+        })
+    }, [isOpen])
+
+    const handleSubmit = () => {
+        if (!title.trim() || !message.trim()) {
+            setError('Please fill in all fields')
+            return
+        }
+
+        startTransition(async () => {
+            setError(null)
+            const result = await createInquiry(title.trim(), message.trim())
+
+            if (result.success) {
+                setTitle('')
+                setMessage('')
+                setView('history')
+            } else {
+                setError(result.error || 'Failed to create inquiry')
+            }
+        })
+    }
+
+    const getStatusColor = (status: string) => {
+        switch (status) {
+            case 'pending': return 'text-yellow-400'
+            case 'accepted': return 'text-blue-400'
+            case 'answered': return 'text-green-400'
+            case 'rejected': return 'text-red-400'
+            case 'closed': return 'text-gray-400'
+            default: return 'text-foreground/60'
+        }
+    }
+
+    if (!isOpen) return null
+
+    return (
+        <>
+            {/* Overlay */}
+            <div
+                className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 transition-opacity"
+                onClick={onClose}
+            />
+
+            {/* Modal */}
+            <div
+                className="fixed bottom-24 right-6 w-[400px] max-h-[600px] bg-background border-2 border-accent shadow-2xl z-50 flex flex-col animate-in slide-in-from-bottom-4 fade-in duration-300"
+                onClick={(e) => e.stopPropagation()}
+            >
+                {/* Header */}
+                <div className="flex items-center justify-between p-4 border-b border-grid-line">
+                    <h2 className="text-sm font-mono text-accent uppercase tracking-wider">
+                        1:1 Inquiry
+                    </h2>
+                    <button
+                        onClick={onClose}
+                        className="text-foreground/60 hover:text-white transition-colors"
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                            <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+                        </svg>
+                    </button>
+                </div>
+
+                {/* Tab Navigation */}
+                <div className="flex border-b border-grid-line">
+                    <button
+                        onClick={() => setView('form')}
+                        className={`flex-1 px-4 py-2 text-xs font-mono uppercase transition-colors ${view === 'form'
+                            ? 'text-accent border-b-2 border-accent bg-accent/5'
+                            : 'text-foreground/60 hover:text-foreground'
+                            }`}
+                    >
+                        New Inquiry
+                    </button>
+                    <button
+                        onClick={() => setView('history')}
+                        className={`flex-1 px-4 py-2 text-xs font-mono uppercase transition-colors ${view === 'history'
+                            ? 'text-accent border-b-2 border-accent bg-accent/5'
+                            : 'text-foreground/60 hover:text-foreground'
+                            }`}
+                    >
+                        History ({inquiries.length})
+                    </button>
+                </div>
+
+                {/* Content */}
+                <div className="flex-1 overflow-y-auto p-4">
+                    {view === 'form' ? (
+                        <div className="space-y-4">
+                            {hasPending && (
+                                <div className="bg-yellow-400/10 border border-yellow-400/30 p-3 text-xs font-mono text-yellow-400">
+                                    ⚠️ You have a pending inquiry. Please wait for admin response.
+                                </div>
+                            )}
+
+                            <div>
+                                <label className="block text-xs font-mono text-foreground/60 mb-2 uppercase">
+                                    Title
+                                </label>
+                                <input
+                                    type="text"
+                                    value={title}
+                                    onChange={(e) => setTitle(e.target.value)}
+                                    placeholder="Brief subject of your inquiry"
+                                    className="w-full bg-sub-layer border border-grid-line p-2 text-sm font-mono text-white placeholder:text-foreground/40 focus:border-accent focus:outline-none"
+                                    disabled={hasPending || isPending}
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-mono text-foreground/60 mb-2 uppercase">
+                                    Message
+                                </label>
+                                <textarea
+                                    value={message}
+                                    onChange={(e) => setMessage(e.target.value)}
+                                    placeholder="Describe your question or issue in detail..."
+                                    className="w-full bg-sub-layer border border-grid-line p-2 text-sm font-mono text-white placeholder:text-foreground/40 resize-none focus:border-accent focus:outline-none"
+                                    rows={6}
+                                    disabled={hasPending || isPending}
+                                />
+                            </div>
+
+                            {error && (
+                                <div className="bg-red-500/10 border border-red-500/30 p-3 text-xs font-mono text-red-400">
+                                    {error}
+                                </div>
+                            )}
+
+                            <button
+                                onClick={handleSubmit}
+                                disabled={hasPending || isPending || !title.trim() || !message.trim()}
+                                className="w-full bg-accent/20 border border-accent text-accent px-4 py-2 text-sm font-mono hover:bg-accent/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {isPending ? 'SUBMITTING...' : 'SUBMIT INQUIRY'}
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="space-y-3">
+                            {inquiries.length === 0 ? (
+                                <div className="text-center text-foreground/40 text-xs font-mono mt-8">
+                                    No inquiries yet
+                                </div>
+                            ) : (
+                                inquiries.map(inquiry => (
+                                    <div
+                                        key={inquiry.id}
+                                        className="border border-grid-line bg-sub-layer/30 p-3"
+                                    >
+                                        <div className="flex justify-between items-start mb-2">
+                                            <h3 className="text-sm font-mono text-white">{inquiry.title}</h3>
+                                            <span className={`text-xs font-mono uppercase ${getStatusColor(inquiry.status)}`}>
+                                                {inquiry.status}
+                                            </span>
+                                        </div>
+                                        <p className="text-xs text-foreground/60 font-mono mb-2 line-clamp-2">
+                                            {inquiry.message}
+                                        </p>
+                                        {inquiry.admin_reply && (
+                                            <div className="mt-2 pt-2 border-t border-grid-line">
+                                                <div className="text-xs text-accent font-mono mb-1">Admin Reply:</div>
+                                                <p className="text-xs text-foreground/80 font-mono line-clamp-3">
+                                                    {inquiry.admin_reply}
+                                                </p>
+                                            </div>
+                                        )}
+                                        <div className="text-xs text-foreground/40 font-mono mt-2">
+                                            {new Date(inquiry.created_at).toLocaleDateString()}
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    )}
+                </div>
+            </div>
+        </>
+    )
+}

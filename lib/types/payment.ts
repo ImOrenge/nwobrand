@@ -1,3 +1,90 @@
+// PortOne SDK Types
+export interface PortOnePaymentRequest {
+    storeId: string;
+    channelKey: string;
+    paymentId: string;
+    orderName: string;
+    totalAmount: number;
+    currency: 'CURRENCY_KRW' | 'CURRENCY_USD' | 'CURRENCY_JPY';
+    payMethod: 'CARD' | 'VIRTUAL_ACCOUNT' | 'TRANSFER' | 'MOBILE_PHONE' | 'GIFT_CERTIFICATE' | 'EASY_PAY';
+    customer?: {
+        customerId?: string;
+        fullName?: string;
+        phoneNumber?: string;
+        email?: string;
+    };
+    customData?: Record<string, any>;
+    redirectUrl?: string;
+    noticeUrls?: string[];
+}
+
+export interface PortOnePaymentResponse {
+    code?: string; // Error code if payment failed
+    message?: string; // Error message if payment failed
+    paymentId?: string;
+    txId?: string;
+    channelKey?: string;
+}
+
+export interface PortOnePayment {
+    id: string;
+    transactionId: string;
+    merchantId: string;
+    storeId: string;
+    method: {
+        type: string;
+        card?: {
+            publisher: string;
+            issuer: string;
+            brand: string;
+            type: string;
+            ownerType: string;
+            number: string;
+            installmentMonth: number;
+            approvalNumber: string;
+        };
+        virtualAccount?: {
+            bankCode: string;
+            bankName: string;
+            accountNumber: string;
+            accountHolder: string;
+            dueDate: string;
+        };
+    };
+    channel: {
+        type: string;
+        id: string;
+        key: string;
+        name: string;
+        pgProvider: string;
+        pgMerchantId: string;
+    };
+    version: string;
+    requestedAt: string;
+    paidAt?: string;
+    orderName: string;
+    amount: {
+        total: number;
+        taxFree: number;
+        vat: number;
+        supply: number;
+        discount: number;
+        paid: number;
+        cancelled: number;
+        cancelledTaxFree: number;
+    };
+    currency: string;
+    customer?: {
+        id?: string;
+        name?: string;
+        phoneNumber?: string;
+        email?: string;
+    };
+    status: 'READY' | 'VIRTUAL_ACCOUNT_ISSUED' | 'PAID' | 'FAILED' | 'PARTIAL_CANCELLED' | 'CANCELLED';
+    promotionId?: string;
+    customData?: Record<string, any>;
+}
+
 // Toss Payments Types
 export interface TossPaymentConfirmRequest {
     paymentKey: string;

@@ -1,19 +1,22 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import PaymentWidget from '@/components/payment/PaymentWidget';
-import { formatAmount } from '@/lib/payment/toss-payments';
+import { formatAmount, generatePaymentId } from '@/lib/payment/portone';
 import { CreatePaymentSessionResponse } from '@/lib/types/payment';
+import { PortOnePaymentResponse } from '@/lib/types/payment';
 
 export default function CheckoutContent() {
     const searchParams = useSearchParams();
+    const router = useRouter();
     const logId = searchParams.get('logId');
     const customerEmail = searchParams.get('email') || 'guest@example.com'; // TODO: Get from auth
 
     const [session, setSession] = useState<CreatePaymentSessionResponse | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [paymentId] = useState(() => generatePaymentId());
 
     useEffect(() => {
         async function createSession() {
@@ -54,6 +57,20 @@ export default function CheckoutContent() {
         createSession();
     }, [logId, customerEmail]);
 
+    const handlePaymentSuccess = async (response: PortOnePaymentResponse) => {
+        // Redirect to success page with payment info
+        const params = new URLSearchParams({
+            paymentId: response.paymentId || paymentId,
+            orderId: session?.orderId || '',
+        });
+        router.push(`/payment/success?${params.toString()}`);
+    };
+
+    const handlePaymentFail = (error: { code?: string; message?: string }) => {
+        console.error('Payment failed:', error);
+        setError(error.message || '결제에 실패했습니다.');
+    };
+
     if (loading) {
         return (
             <div className="flex items-center justify-center min-h-[400px]">
@@ -83,17 +100,22 @@ export default function CheckoutContent() {
         return null;
     }
 
-    const clientKey = process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY || '';
+    const storeId = process.env.NEXT_PUBLIC_PORTONE_STORE_ID || '';
+    const channelKey = process.env.NEXT_PUBLIC_PORTONE_CHANNEL_KEY || '';
 
-    if (!clientKey) {
+    if (!storeId || !channelKey) {
         return (
             <div className="max-w-2xl mx-auto">
                 <div className="rounded-lg border border-yellow-500/20 bg-yellow-500/10 p-8">
                     <h2 className="text-xl font-bold text-yellow-400 mb-2">설정 필요</h2>
                     <p className="text-yellow-300">
-                        토스페이먼츠 클라이언트 키가 설정되지 않았습니다.<br />
-                        .env.local 파일에 NEXT_PUBLIC_TOSS_CLIENT_KEY를 추가해주세요.
+                        PortOne 환경 변수가 설정되지 않았습니다.<br />
+                        .env.local 파일에 다음 변수를 추가해주세요:
                     </p>
+                    <ul className="mt-4 space-y-1 text-sm text-yellow-200 font-mono">
+                        <li>• NEXT_PUBLIC_PORTONE_STORE_ID</li>
+                        <li>• NEXT_PUBLIC_PORTONE_CHANNEL_KEY</li>
+                    </ul>
                 </div>
             </div>
         );
@@ -132,13 +154,15 @@ export default function CheckoutContent() {
             <div className="rounded-lg border border-gray-800 bg-gray-900/50 p-6">
                 <h2 className="text-lg font-semibold text-white mb-4">결제 수단 선택</h2>
                 <PaymentWidget
-                    clientKey={clientKey}
-                    customerKey={customerEmail} // Use email as customer key
+                    storeId={storeId}
+                    channelKey={channelKey}
+                    paymentId={paymentId}
                     amount={session.amount}
-                    orderId={session.orderId}
                     orderName={session.logTitle}
                     customerEmail={customerEmail}
                     customerName="게스트"
+                    onPaymentSuccess={handlePaymentSuccess}
+                    onPaymentFail={handlePaymentFail}
                 />
             </div>
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
-import { generateOrderId } from '@/lib/payment/toss-payments';
+import { createAdminClient } from '@/lib/supabase/server';
+import { generatePaymentId } from '@/lib/payment/portone';
 import { CreatePaymentSessionRequest, CreatePaymentSessionResponse } from '@/lib/types/payment';
 
 export async function POST(request: NextRequest) {
@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const supabase = await createClient();
+        const supabase = await createAdminClient();
 
         // Fetch log details to get price and validate it exists
         const { data: log, error: logError } = await supabase
@@ -60,8 +60,8 @@ export async function POST(request: NextRequest) {
             }
         }
 
-        // Generate unique order ID
-        const orderId = generateOrderId();
+        // Generate unique order ID (using payment ID format for consistency)
+        const orderId = generatePaymentId();
 
         // Create payment session
         const { data: session, error: sessionError } = await supabase
@@ -79,8 +79,9 @@ export async function POST(request: NextRequest) {
 
         if (sessionError) {
             console.error('Failed to create payment session:', sessionError);
+            console.error('Session data:', { orderId, logId, customerEmail, amount: log.price_krw });
             return NextResponse.json(
-                { error: 'Failed to create payment session' },
+                { error: `Failed to create payment session: ${sessionError.message}` },
                 { status: 500 }
             );
         }

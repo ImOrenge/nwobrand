@@ -100,3 +100,40 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ log: data });
 }
+
+/**
+ * DELETE endpoint - Soft delete a log
+ * Sets deleted_at timestamp instead of actually deleting the record
+ * This preserves purchased user access while hiding the log from public view
+ */
+export async function DELETE(request: Request) {
+    const supabase = await createAdminClient();
+
+    // Get ID from query params
+    const url = new URL(request.url);
+    const id = url.searchParams.get("id");
+
+    if (!id) {
+        return NextResponse.json({ error: "ID is required" }, { status: 400 });
+    }
+
+    // Soft delete: Set deleted_at instead of actually deleting
+    const { data, error } = await supabase
+        .from("logs")
+        .update({
+            deleted_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+        })
+        .eq("id", id)
+        .select()
+        .single();
+
+    if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+        message: "Log soft-deleted successfully",
+        log: data
+    });
+}

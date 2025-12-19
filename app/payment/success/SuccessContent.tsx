@@ -2,75 +2,98 @@
 
 import { useEffect, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { formatAmount } from '@/lib/payment/toss-payments';
-import { ConfirmPaymentResponse } from '@/lib/types/payment';
+import { formatAmount } from '@/lib/payment/portone';
+import { createClient } from '@/lib/supabase/client';
 
 export default function SuccessContent() {
     const searchParams = useSearchParams();
     const router = useRouter();
 
-    const paymentKey = searchParams.get('paymentKey');
-    const orderId = searchParams.get('orderId');
-    const amount = searchParams.get('amount');
+    const paymentId = searchParams.get('paymentId');
+    const logId = searchParams.get('logId');
 
-    const [confirming, setConfirming] = useState(true);
-    const [result, setResult] = useState<ConfirmPaymentResponse | null>(null);
+    const [checking, setChecking] = useState(true);
+    const [payment, setPayment] = useState<any>(null);
+    const [log, setLog] = useState<any>(null);
     const [error, setError] = useState<string | null>(null);
+    const [retryCount, setRetryCount] = useState(0);
 
     useEffect(() => {
-        async function confirmPayment() {
-            if (!paymentKey || !orderId || !amount) {
+        async function checkPayment() {
+            if (!paymentId || !logId) {
                 setError('결제 정보가 올바르지 않습니다.');
-                setConfirming(false);
+                setChecking(false);
                 return;
             }
 
             try {
-                const response = await fetch('/api/payment/confirm', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        paymentKey,
-                        orderId,
-                        amount: parseInt(amount),
-                    }),
-                });
+                const supabase = createClient();
 
-                const data: ConfirmPaymentResponse = await response.json();
+                // Check if payment has been processed by webhook
+                const { data: paymentData, error: paymentError } = await supabase
+                    .from('payments')
+                    .select('*')
+                    .eq('payment_key', paymentId)
+                    .eq('log_id', logId)
+                    .single();
 
-                if (!response.ok) {
-                    throw new Error(data.error || 'Payment confirmation failed');
+                if (paymentError && paymentError.code !== 'PGRST116') {
+                    throw paymentError;
                 }
 
-                setResult(data);
+                if (paymentData && paymentData.status === 'DONE') {
+                    // Payment confirmed! Get log info
+                    const { data: logData } = await supabase
+                        .from('logs')
+                        .select('slug, title')
+                        .eq('id', logId)
+                        .single();
+
+                    setPayment(paymentData);
+                    setLog(logData);
+                    setChecking(false);
+
+                    // Redirect to archive after 2 seconds
+                    if (logData) {
+                        setTimeout(() => {
+                            router.push(`/archive/${logData.slug}`);
+                        }, 2000);
+                    }
+                } else if (retryCount < 10) {
+                    // Webhook not processed yet, retry after 2 seconds
+                    setTimeout(() => {
+                        setRetryCount(retryCount + 1);
+                    }, 2000);
+                } else {
+                    // Too many retries
+                    setError('결제 확인에 시간이 너무 오래 걸립니다. 잠시 후 다시 시도해주세요.');
+                    setChecking(false);
+                }
             } catch (err: any) {
-                console.error('Payment confirmation error:', err);
-                setError(err.message);
-            } finally {
-                setConfirming(false);
+                console.error('Payment check error:', err);
+                setError(err.message || '결제 확인 중 오류가 발생했습니다.');
+                setChecking(false);
             }
         }
 
-        confirmPayment();
-    }, [paymentKey, orderId, amount]);
+        checkPayment();
+    }, [paymentId, logId, retryCount, router]);
 
-    if (confirming) {
+    if (checking) {
         return (
             <div className="max-w-2xl mx-auto text-center">
                 <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-12">
                     <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-cyan-500/20 mb-4">
                         <div className="h-8 w-8 animate-spin rounded-full border-4 border-cyan-500 border-t-transparent" />
                     </div>
-                    <h2 className="text-2xl font-bold text-cyan-400 mb-2">결제 승인 중...</h2>
-                    <p className="text-gray-400">잠시만 기다려주세요.</p>
+                    <h2 className="text-2xl font-bold text-cyan-400 mb-2">결제 확인 중...</h2>
+                    <p className="text-gray-400">잠시만 기다려주세요. ({retryCount}/10)</p>
                 </div>
             </div>
         );
     }
 
-    if (error || !result?.success) {
+    if (error || !payment) {
         return (
             <div className="max-w-2xl mx-auto">
                 <div className="rounded-lg border border-red-500/20 bg-red-500/10 p-8 text-center">
@@ -79,8 +102,8 @@ export default function SuccessContent() {
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                         </svg>
                     </div>
-                    <h2 className="text-2xl font-bold text-red-400 mb-2">결제 승인 실패</h2>
-                    <p className="text-red-300 mb-6">{error || result?.error || '알 수 없는 오류가 발생했습니다.'}</p>
+                    <h2 className="text-2xl font-bold text-red-400 mb-2">결제 확인 실패</h2>
+                    <p className="text-red-300 mb-6">{error || '결제를 확인할 수 없습니다.'}</p>
                     <button
                         onClick={() => router.push('/')}
                         className="px-6 py-2 bg-red-500/20 text-red-400 rounded hover:bg-red-500/30 transition-colors"
@@ -92,8 +115,6 @@ export default function SuccessContent() {
         );
     }
 
-    const payment = result.payment!;
-
     return (
         <div className="max-w-2xl mx-auto">
             {/* Success Icon */}
@@ -104,7 +125,7 @@ export default function SuccessContent() {
                     </svg>
                 </div>
                 <h1 className="text-3xl font-bold text-cyan-400 mb-2">결제가 완료되었습니다</h1>
-                <p className="text-gray-400">비공개 로그에 접근할 수 있습니다</p>
+                <p className="text-gray-400">아카이브로 이동합니다...</p>
             </div>
 
             {/* Payment Details */}
@@ -155,17 +176,13 @@ export default function SuccessContent() {
                 </div>
             </div>
 
-            {/* Access URL */}
-            {result.accessUrl && (
-                <a
-                    href={result.accessUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block w-full rounded-lg bg-cyan-500 px-6 py-4 text-center text-lg font-semibold text-black transition-all hover:bg-cyan-400 mb-4"
-                >
-                    비공개 로그 보기 →
-                </a>
-            )}
+            {/* Archive Access Button */}
+            <button
+                onClick={() => router.push('/archive')}
+                className="block w-full rounded-lg bg-purple-600 px-6 py-4 text-center text-lg font-semibold text-white transition-all hover:bg-purple-500 mb-4"
+            >
+                내 아카이브에서 보기 →
+            </button>
 
             {/* Actions */}
             <div className="flex gap-4">
@@ -186,7 +203,7 @@ export default function SuccessContent() {
             {/* Info Notice */}
             <div className="mt-8 rounded border border-gray-800 bg-gray-900/30 p-4 text-sm text-gray-500">
                 <p className="mb-2">• 결제 영수증은 등록하신 이메일로 발송되었습니다.</p>
-                <p className="mb-2">• 구매한 로그는 마이페이지에서 확인할 수 있습니다.</p>
+                <p className="mb-2">• 구매한 로그는 아카이브에서 언제든 확인할 수 있습니다.</p>
                 <p>• 결제 관련 문의는 고객센터로 연락주세요.</p>
             </div>
         </div>

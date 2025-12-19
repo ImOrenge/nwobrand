@@ -4,6 +4,7 @@ import Link from "next/link";
 import GridBackground from "@/components/GridBackground";
 import GridSignalEffect from "@/components/GridSignalEffect";
 import SystemBar from "@/components/SystemBar";
+import AccessPaymentWidget from "@/components/payment/AccessPaymentWidget";
 
 export const revalidate = 60; // 1 minute
 
@@ -18,7 +19,7 @@ export default async function AccessRequestPage({ params }: AccessRequestProps) 
     // Query published logs only - security enforced
     const { data: log, error } = await supabase
         .from("logs")
-        .select("title, subtitle, slug, excerpt, price_krw, tags, published_at")
+        .select("id, title, subtitle, slug, excerpt, price_krw, tags, published_at")
         .eq("slug", slug)
         .eq("status", "published")
         .single();
@@ -27,13 +28,11 @@ export default async function AccessRequestPage({ params }: AccessRequestProps) 
         notFound();
     }
 
-    // Generate purchase URL with slug substitution
-    const purchaseTemplate = process.env.NEXT_PUBLIC_PURCHASE_URL_TEMPLATE || "#";
-    const purchaseUrl = purchaseTemplate.replace("{slug}", encodeURIComponent(slug));
-    const supportContact = process.env.NEXT_PUBLIC_SUPPORT_CONTACT || "#";
-
     // Default price if not set
     const accessFee = log.price_krw || 9900;
+
+    // Support contact for delivery notice section
+    const supportContact = process.env.NEXT_PUBLIC_SUPPORT_CONTACT || "#";
 
     return (
         <main className="min-h-screen bg-background relative overflow-hidden text-foreground">
@@ -54,7 +53,7 @@ export default async function AccessRequestPage({ params }: AccessRequestProps) 
                     </div>
 
                     <h1 className="text-4xl md:text-5xl font-bold tracking-tighter text-white">
-                        접근요청
+                        {log.title}
                     </h1>
 
                     <p className="text-foreground/70 font-mono text-sm md:text-base leading-relaxed max-w-2xl mx-auto">
@@ -119,40 +118,11 @@ export default async function AccessRequestPage({ params }: AccessRequestProps) 
 
             {/* Access Fee + CTA */}
             <section className="py-24 px-6 flex flex-col items-center justify-center border-b border-grid-line bg-sub-layer/20">
-                <div className="relative border border-grid-line p-10 md:p-12 max-w-lg w-full text-center space-y-8 backdrop-blur-sm">
-                    {/* Corner Accents */}
-                    <div className="absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 border-accent" />
-                    <div className="absolute bottom-0 right-0 w-4 h-4 border-b-2 border-r-2 border-accent" />
-
-                    <div>
-                        <h3 className="text-sm font-mono text-foreground/40 uppercase tracking-widest mb-3">
-                            Access Fee
-                        </h3>
-                        <div className="text-6xl font-bold text-white tracking-tighter">
-                            ₩{accessFee.toLocaleString()}
-                        </div>
-                    </div>
-
-                    <p className="text-sm text-foreground/60 font-mono leading-relaxed">
-                        결제 후 접근 링크는 별도 채널을 통해 전달됩니다.
-                        <br />
-                        구매 확인 과정에서 지연이 발생할 수 있습니다.
-                    </p>
-
-                    <Link
-                        href={purchaseUrl}
-                        className="block w-full group relative flex items-center justify-center gap-3 px-8 py-4 bg-accent/10 hover:bg-accent/20 border border-accent text-accent transition-all duration-300 hover:shadow-[0_0_20px_rgba(52,165,255,0.3)]"
-                    >
-                        <span className="font-mono uppercase tracking-widest text-sm font-bold">
-                            결제 페이지로 이동
-                        </span>
-                        <span className="group-hover:translate-x-1 transition-transform">→</span>
-                    </Link>
-
-                    <div className="text-[10px] font-mono text-foreground/20 pt-4 border-t border-grid-line/50">
-                        NO_REFUNDS_AFTER_DECRYPTION
-                    </div>
-                </div>
+                <AccessPaymentWidget
+                    logId={log.id}
+                    logTitle={log.title}
+                    amount={accessFee}
+                />
             </section>
 
             {/* Delivery Method Notice */}
