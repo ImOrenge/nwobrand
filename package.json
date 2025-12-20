@@ -12,7 +12,6 @@
     "test:e2e:debug": "playwright test --debug"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
     "@portone/browser-sdk": "^0.1.1",
     "@react-email/components": "^1.0.2",
     "@supabase/ssr": "^0.8.0",
@@ -21,6 +20,7 @@
     "@tosspayments/tosspayments-sdk": "^2.5.0",
     "autoprefixer": "^10.4.22",
     "next": "16.0.10",
+    "openai": "^6.15.0",
     "postcss": "^8.5.6",
     "react": "19.2.1",
     "react-dom": "19.2.1",

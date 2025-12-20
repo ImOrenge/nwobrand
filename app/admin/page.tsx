@@ -43,6 +43,51 @@ export default async function AdminDashboard() {
             {/* Divider */}
             <div className="border-t border-grid-line opacity-30" />
 
+            {/* AI System Section */}
+            <div className="space-y-8">
+                <div className="flex items-center justify-between">
+                    <h1 className="text-2xl font-bold text-white tracking-widest">AI_SYSTEM</h1>
+                    <div className="text-xs text-foreground/40 font-mono">{new Date().toISOString()}</div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="bg-purple-500/10 p-6 border border-purple-500/30 backdrop-blur-sm relative group overflow-hidden">
+                        <div className="absolute top-0 right-0 w-20 h-20 bg-purple-500/10 rounded-full -mr-10 -mt-10 blur-xl group-hover:bg-purple-500/20 transition-colors" />
+                        <h3 className="text-xs text-purple-400 uppercase tracking-widest mb-2">AI Auto-Reply</h3>
+                        <p className="text-sm text-foreground/70 font-mono mb-4">
+                            Manage AI prompts and personas for automated inquiry responses
+                        </p>
+                        <Link
+                            href="/admin/ai-prompts"
+                            className="inline-block px-4 py-2 bg-purple-500/20 border border-purple-500 text-purple-400 font-mono text-xs hover:bg-purple-500/30 transition-all"
+                        >
+                            MANAGE PROMPTS →
+                        </Link>
+                    </div>
+
+                    <div className="bg-sub-layer/30 p-6 border border-grid-line backdrop-blur-sm">
+                        <h3 className="text-xs text-foreground/60 uppercase tracking-widest mb-2">Status</h3>
+                        <div className="space-y-2 text-xs font-mono">
+                            <div className="flex justify-between">
+                                <span className="text-foreground/60">Model:</span>
+                                <span className="text-purple-400">GPT-4o-mini</span>
+                            </div>
+                            <div className="flex justify-between">
+                                <span className="text-foreground/60">Provider:</span>
+                                <span className="text-white">OpenAI</span>
+                            </div>
+                            <div className="flex justify-between">
+                                <span className="text-foreground/60">Features:</span>
+                                <span className="text-green-400">Active</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Divider */}
+            <div className="border-t border-grid-line opacity-30" />
+
             {/* Log Management Section */}
             <div className="space-y-8">
                 <div className="flex items-center justify-between">

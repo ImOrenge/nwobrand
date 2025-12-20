@@ -1,6 +1,6 @@
 'use server'
 
-import { getGeminiClient, AI_CONFIG } from './gemini-client';
+import { getOpenAIClient, AI_CONFIG } from './openai-client';
 import { createClient } from './supabase/server';
 
 export interface AIReplyResult {
@@ -108,7 +108,7 @@ function calculateConfidence(reply: string, title: string, message: string): num
 }
 
 /**
- * Generate AI reply for an inquiry
+ * Generate AI reply for an inquiry using OpenAI
  */
 export async function generateAIReply(
     title: string,
@@ -136,38 +136,33 @@ export async function generateAIReply(
 
         const systemPrompt = prompt?.system_prompt || DEFAULT_SYSTEM_PROMPT;
 
-        // Initialize Gemini client
-        const genAI = getGeminiClient();
-        const model = genAI.getGenerativeModel({
-            model: AI_CONFIG.model,
-            generationConfig: AI_CONFIG.generationConfig,
-            safetySettings: AI_CONFIG.safetySettings as any,
-        });
+        // Initialize OpenAI client
+        const openai = getOpenAIClient();
 
-        // Create prompt
+        // Create user prompt
         const userPrompt = `사용자 문의:
 제목: ${title}
 내용: ${message}
 
 위 문의에 대해 친절하고 정확한 답변을 작성해주세요. 한국어로 답변하며, 사용자가 쉽게 이해할 수 있도록 명확하게 설명해주세요.`;
 
-        // Generate response
-        const chat = model.startChat({
-            history: [
-                {
-                    role: 'user',
-                    parts: [{ text: systemPrompt }],
-                },
-                {
-                    role: 'model',
-                    parts: [{ text: '네, 이해했습니다. 해당 톤과 스타일로 답변하겠습니다.' }],
-                },
+        // Generate response using OpenAI
+        const completion = await openai.chat.completions.create({
+            model: AI_CONFIG.model,
+            temperature: AI_CONFIG.temperature,
+            max_tokens: AI_CONFIG.max_tokens,
+            top_p: AI_CONFIG.top_p,
+            messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPrompt }
             ],
         });
 
-        const result = await chat.sendMessage(userPrompt);
-        const response = result.response;
-        const reply = response.text();
+        const reply = completion.choices[0]?.message?.content || '';
+
+        if (!reply) {
+            throw new Error('No response generated from OpenAI');
+        }
 
         // Calculate confidence
         const confidence = calculateConfidence(reply, title, message);

@@ -16,7 +16,24 @@ export interface Inquiry {
     created_at: string
     updated_at: string
     replied_at: string | null
+    ai_reply: string | null
+    ai_confidence: number | null
+    requires_human_review: boolean
+    ai_generated_at: string | null
+    ai_approved_by: string | null
 }
+
+export interface AIPrompt {
+    id: string
+    name: string
+    display_name: string
+    system_prompt: string
+    is_active: boolean
+    created_at: string
+    updated_at: string
+    created_by: string | null
+}
+
 
 /**
  * Check if user has a pending inquiry
@@ -415,4 +432,303 @@ export async function closeInquiry(inquiryId: string) {
     }
 
     return { success: true, inquiry: data }
+}
+
+// ==================== AI Reply Functions ====================
+
+/**
+ * Generate AI reply for an inquiry
+ */
+export async function generateAIReplyForInquiry(inquiryId: string, promptId?: string) {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+        return { success: false, error: 'Unauthorized' }
+    }
+
+    // Get the inquiry
+    const { data: inquiry, error: inquiryError } = await supabase
+        .from('inquiries')
+        .select('*')
+        .eq('id', inquiryId)
+        .single()
+
+    if (inquiryError || !inquiry) {
+        return { success: false, error: 'Inquiry not found' }
+    }
+
+    // Generate AI reply
+    const { generateAIReply } = await import('@/lib/ai-reply-generator')
+    const result = await generateAIReply(inquiry.title, inquiry.message, promptId)
+
+    if (result.error) {
+        return { success: false, error: result.error }
+    }
+
+    // Save AI reply to database
+    const { data, error } = await supabase
+        .from('inquiries')
+        .update({
+            ai_reply: result.reply,
+            ai_confidence: result.confidence,
+            requires_human_review: result.requiresReview,
+            ai_generated_at: new Date().toISOString()
+        })
+        .eq('id', inquiryId)
+        .select()
+        .single()
+
+    if (error) {
+        console.error('Failed to save AI reply:', error)
+        return { success: false, error: error.message }
+    }
+
+    return {
+        success: true,
+        inquiry: data,
+        aiReply: result.reply,
+        confidence: result.confidence,
+        requiresReview: result.requiresReview
+    }
+}
+
+/**
+ * Approve AI reply and use it as the final admin reply
+ */
+export async function approveAIReply(inquiryId: string) {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+        return { success: false, error: 'Unauthorized' }
+    }
+
+    // Get the inquiry with AI reply
+    const { data: inquiry, error: getError } = await supabase
+        .from('inquiries')
+        .select('*')
+        .eq('id', inquiryId)
+        .single()
+
+    if (getError || !inquiry || !inquiry.ai_reply) {
+        return { success: false, error: 'Inquiry or AI reply not found' }
+    }
+
+    // Approve the AI reply
+    const { data, error } = await supabase
+        .from('inquiries')
+        .update({
+            status: 'answered',
+            admin_reply: inquiry.ai_reply,
+            admin_id: user.id,
+            ai_approved_by: user.id,
+            replied_at: new Date().toISOString(),
+            requires_human_review: false
+        })
+        .eq('id', inquiryId)
+        .select()
+        .single()
+
+    if (error) {
+        console.error('Failed to approve AI reply:', error)
+        return { success: false, error: error.message }
+    }
+
+    return { success: true, inquiry: data }
+}
+
+/**
+ * Get inquiries that need human review (have AI replies pending approval)
+ */
+export async function getInquiriesNeedingReview() {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+        return { error: 'Unauthorized', inquiries: [] }
+    }
+
+    // Check if user is admin
+    const { data: userData } = await supabase.auth.getUser()
+    const isAdmin = userData.user?.user_metadata?.is_admin === true
+
+    if (!isAdmin) {
+        return { error: 'Admin access required', inquiries: [] }
+    }
+
+    const { data, error } = await supabase
+        .from('inquiries')
+        .select('*')
+        .eq('requires_human_review', true)
+        .not('ai_reply', 'is', null)
+        .order('ai_generated_at', { ascending: false })
+
+    if (error) {
+        console.error('Failed to get inquiries needing review:', error)
+        return { error: error.message, inquiries: [] }
+    }
+
+    return { inquiries: data as Inquiry[] }
+}
+
+// ==================== AI Prompt Management Functions ====================
+
+/**
+ * Get active AI prompt
+ */
+export async function getActivePrompt() {
+    const supabase = await createClient()
+
+    const { data, error } = await supabase
+        .from('ai_inquiry_prompts')
+        .select('*')
+        .eq('is_active', true)
+        .single()
+
+    if (error && error.code !== 'PGRST116') { // PGRST116 = no rows found
+        console.error('Failed to get active prompt:', error)
+        return { error: error.message, prompt: null }
+    }
+
+    return { prompt: data as AIPrompt | null }
+}
+
+/**
+ * Get all AI prompts (admin only)
+ */
+export async function getAllPrompts() {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+        return { error: 'Unauthorized', prompts: [] }
+    }
+
+    const { data, error } = await supabase
+        .from('ai_inquiry_prompts')
+        .select('*')
+        .order('created_at', { ascending: false })
+
+    if (error) {
+        console.error('Failed to get all prompts:', error)
+        return { error: error.message, prompts: [] }
+    }
+
+    return { prompts: data as AIPrompt[] }
+}
+
+/**
+ * Create a new AI prompt (admin only)
+ */
+export async function createPrompt(data: { name: string; display_name: string; system_prompt: string }) {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+        return { success: false, error: 'Unauthorized' }
+    }
+
+    const { data: prompt, error } = await supabase
+        .from('ai_inquiry_prompts')
+        .insert({
+            name: data.name,
+            display_name: data.display_name,
+            system_prompt: data.system_prompt,
+            is_active: false,
+            created_by: user.id
+        })
+        .select()
+        .single()
+
+    if (error) {
+        console.error('Failed to create prompt:', error)
+        return { success: false, error: error.message }
+    }
+
+    return { success: true, prompt: prompt as AIPrompt }
+}
+
+/**
+ * Update an AI prompt (admin only)
+ */
+export async function updatePrompt(id: string, data: Partial<{ name: string; display_name: string; system_prompt: string }>) {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+        return { success: false, error: 'Unauthorized' }
+    }
+
+    const { data: prompt, error } = await supabase
+        .from('ai_inquiry_prompts')
+        .update(data)
+        .eq('id', id)
+        .select()
+        .single()
+
+    if (error) {
+        console.error('Failed to update prompt:', error)
+        return { success: false, error: error.message }
+    }
+
+    return { success: true, prompt: prompt as AIPrompt }
+}
+
+/**
+ * Delete an AI prompt (admin only)
+ */
+export async function deletePrompt(id: string) {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+        return { success: false, error: 'Unauthorized' }
+    }
+
+    const { error } = await supabase
+        .from('ai_inquiry_prompts')
+        .delete()
+        .eq('id', id)
+
+    if (error) {
+        console.error('Failed to delete prompt:', error)
+        return { success: false, error: error.message }
+    }
+
+    return { success: true }
+}
+
+/**
+ * Set a prompt as active (admin only)
+ * Deactivates all other prompts
+ */
+export async function setActivePrompt(id: string) {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+        return { success: false, error: 'Unauthorized' }
+    }
+
+    // First, deactivate all prompts
+    await supabase
+        .from('ai_inquiry_prompts')
+        .update({ is_active: false })
+        .neq('id', '00000000-0000-0000-0000-000000000000') // Update all rows
+
+    // Then activate the selected prompt
+    const { data: prompt, error } = await supabase
+        .from('ai_inquiry_prompts')
+        .update({ is_active: true })
+        .eq('id', id)
+        .select()
+        .single()
+
+    if (error) {
+        console.error('Failed to set active prompt:', error)
+        return { success: false, error: error.message }
+    }
+
+    return { success: true, prompt: prompt as AIPrompt }
 }

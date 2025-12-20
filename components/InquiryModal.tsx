@@ -17,6 +17,7 @@ export default function InquiryModal({ isOpen, onClose, hasPending }: InquiryMod
     const [message, setMessage] = useState('')
     const [email, setEmail] = useState('') // For anonymous users
     const [inquiries, setInquiries] = useState<Inquiry[]>([])
+    const [selectedInquiry, setSelectedInquiry] = useState<string | null>(null) // For detail view
     const [isPending, startTransition] = useTransition()
     const [error, setError] = useState<string | null>(null)
     const [isAnonymous, setIsAnonymous] = useState(false)
@@ -151,6 +152,10 @@ export default function InquiryModal({ isOpen, onClose, hasPending }: InquiryMod
             case 'closed': return 'text-gray-400'
             default: return 'text-foreground/60'
         }
+    }
+
+    const toggleInquiryDetail = (id: string) => {
+        setSelectedInquiry(selectedInquiry === id ? null : id)
     }
 
     if (!isOpen) return null
@@ -289,28 +294,68 @@ export default function InquiryModal({ isOpen, onClose, hasPending }: InquiryMod
                                 inquiries.map(inquiry => (
                                     <div
                                         key={inquiry.id}
-                                        className="border border-grid-line bg-sub-layer/30 p-3"
+                                        className="border border-grid-line bg-sub-layer/30 overflow-hidden transition-all"
                                     >
-                                        <div className="flex justify-between items-start mb-2">
-                                            <h3 className="text-sm font-mono text-white">{inquiry.title}</h3>
-                                            <span className={`text-xs font-mono uppercase ${getStatusColor(inquiry.status)}`}>
-                                                {inquiry.status}
-                                            </span>
-                                        </div>
-                                        <p className="text-xs text-foreground/60 font-mono mb-2 line-clamp-2">
-                                            {inquiry.message}
-                                        </p>
-                                        {inquiry.admin_reply && (
-                                            <div className="mt-2 pt-2 border-t border-grid-line">
-                                                <div className="text-xs text-accent font-mono mb-1">Admin Reply:</div>
-                                                <p className="text-xs text-foreground/80 font-mono line-clamp-3">
-                                                    {inquiry.admin_reply}
+                                        {/* Header - Clickable */}
+                                        <div
+                                            onClick={() => toggleInquiryDetail(inquiry.id)}
+                                            className="p-3 cursor-pointer hover:bg-accent/5 transition-colors"
+                                        >
+                                            <div className="flex justify-between items-start mb-2">
+                                                <h3 className="text-sm font-mono text-white flex items-center gap-2">
+                                                    {inquiry.title}
+                                                    <span className="text-foreground/40">
+                                                        {selectedInquiry === inquiry.id ? '▼' : '▶'}
+                                                    </span>
+                                                </h3>
+                                                <span className={`text-xs font-mono uppercase ${getStatusColor(inquiry.status)}`}>
+                                                    {inquiry.status}
+                                                </span>
+                                            </div>
+                                            {selectedInquiry !== inquiry.id && (
+                                                <p className="text-xs text-foreground/60 font-mono line-clamp-1">
+                                                    {inquiry.message}
                                                 </p>
+                                            )}
+                                            <div className="text-xs text-foreground/40 font-mono mt-1">
+                                                {new Date(inquiry.created_at).toLocaleString()}
+                                            </div>
+                                        </div>
+
+                                        {/* Expanded Detail */}
+                                        {selectedInquiry === inquiry.id && (
+                                            <div className="p-3 pt-0 space-y-3 border-t border-grid-line/50">
+                                                {/* Full Message */}
+                                                <div>
+                                                    <div className="text-xs text-accent font-mono mb-1">Your Message:</div>
+                                                    <div className="text-xs text-foreground/80 font-mono whitespace-pre-wrap bg-background/50 p-2 border border-grid-line/30">
+                                                        {inquiry.message}
+                                                    </div>
+                                                </div>
+
+                                                {/* Admin Reply */}
+                                                {inquiry.admin_reply ? (
+                                                    <div>
+                                                        <div className="text-xs text-green-400 font-mono mb-1 flex items-center gap-2">
+                                                            <span>✓</span>
+                                                            Admin Reply:
+                                                        </div>
+                                                        <div className="text-xs text-foreground/90 font-mono whitespace-pre-wrap bg-accent/10 p-2 border border-accent/30">
+                                                            {inquiry.admin_reply}
+                                                        </div>
+                                                        {inquiry.replied_at && (
+                                                            <div className="text-xs text-foreground/40 font-mono mt-1">
+                                                                Replied at: {new Date(inquiry.replied_at).toLocaleString()}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <div className="text-xs text-yellow-400 font-mono italic">
+                                                        ⏳ Waiting for admin response...
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
-                                        <div className="text-xs text-foreground/40 font-mono mt-2">
-                                            {new Date(inquiry.created_at).toLocaleDateString()}
-                                        </div>
                                     </div>
                                 ))
                             )}
